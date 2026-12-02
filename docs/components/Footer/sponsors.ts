@@ -15,4 +15,5 @@ export interface Sponsor {
 export const sponsors: Sponsor[] = [
   { key: 'kastov', name: 'kastov', github: 'kastov' },
   { key: 'guimazza', name: 'guimazza', github: 'guimazza' },
+  { key: 'stid', name: 'stid', github: 'stid' },
 ];
