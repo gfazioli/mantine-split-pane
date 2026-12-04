@@ -106,8 +106,6 @@ function setupSplit({
   afterProps = {},
 }: SetupSplitOptions = {}) {
   const vertical = orientation === 'vertical';
-  const axis = vertical ? 'width' : 'height';
-  const cross = vertical ? 'height' : 'width';
   const initial = (size: number) => (vertical ? { initialWidth: size } : { initialHeight: size });
 
   render(
@@ -122,6 +120,13 @@ function setupSplit({
     </Split>
   );
 
+  return wireSplit(vertical);
+}
+
+/** Lays out the rendered split as 300 | 10 | 700 along the axis, 200 across it */
+function wireSplit(vertical: boolean) {
+  const axis = vertical ? 'width' : 'height';
+  const cross = vertical ? 'height' : 'width';
   const resizer = screen.getByLabelText('Resize');
   const pane1 = resizer.previousElementSibling as HTMLDivElement;
   const pane2 = resizer.nextElementSibling as HTMLDivElement;
@@ -147,6 +152,53 @@ function setupSplit({
   const sizes = () => [pane1.style[axis], pane2.style[axis]];
 
   return { pane1, pane2, resizer, dragTo, sizes };
+}
+
+/**
+ * A vertical split whose collapsible first pane (threshold 100) and resizer change props after
+ * mounting, through setters
+ */
+function setupStatefulSplit() {
+  const paneRef = React.createRef<SplitPaneHandlers>();
+  const onResizeEnd = jest.fn();
+  const setters = {
+    setCollapsedSize: (_value: number) => {},
+    setDisabled: (_value: boolean) => {},
+  };
+
+  // Re-renders from its own state: the rerender of the test helper remounts the tree
+  function Harness() {
+    const [collapsedSize, setCollapsedSize] = React.useState(48);
+    const [disabled, setDisabled] = React.useState(false);
+    setters.setCollapsedSize = setCollapsedSize;
+    setters.setDisabled = setDisabled;
+
+    return (
+      <Split>
+        <Split.Pane
+          ref={paneRef}
+          initialWidth={300}
+          collapsible
+          collapseThreshold={100}
+          collapsedSize={collapsedSize}
+        >
+          Pane 1
+        </Split.Pane>
+        <Split.Resizer disabled={disabled} onResizeEnd={onResizeEnd} />
+        <Split.Pane initialWidth={700}>Pane 2</Split.Pane>
+      </Split>
+    );
+  }
+
+  render(<Harness />);
+
+  return {
+    ...wireSplit(true),
+    paneRef,
+    onResizeEnd,
+    setCollapsedSize: (value: number) => act(() => setters.setCollapsedSize(value)),
+    setDisabled: (value: boolean) => act(() => setters.setDisabled(value)),
+  };
 }
 
 function setupHorizontalSplit(
@@ -736,6 +788,23 @@ describe('Split', () => {
       expect(onResizeEnd).not.toHaveBeenCalled();
     });
 
+    it('ends a drag in progress when the resizer becomes disabled', () => {
+      const { resizer, dragTo, sizes, setDisabled, onResizeEnd } = setupStatefulSplit();
+
+      fireEvent.mouseDown(resizer);
+      dragTo(250);
+      expect(sizes()).toEqual(['250px', '750px']);
+
+      setDisabled(true);
+      expect(onResizeEnd).toHaveBeenCalledTimes(1);
+      expect(document.body.style.cursor).toBe('initial');
+
+      dragTo(400);
+      fireEvent.mouseUp(document);
+      expect(sizes()).toEqual(['250px', '750px']);
+      expect(onResizeEnd).toHaveBeenCalledTimes(1);
+    });
+
     it('never snaps', () => {
       const onSnap = jest.fn();
       const { resizer, dragTo } = setupSplit({
@@ -964,6 +1033,64 @@ describe('Split', () => {
       fireEvent.keyDown(resizer, { key: 'ArrowRight', code: 'ArrowRight' });
       expect(sizes()).toEqual(['200px', '800px']);
       expect(onCollapseChange).toHaveBeenLastCalledWith(false);
+    });
+
+    it('stops the arrow keys at the minimum, then collapses on the next key below a lower threshold', () => {
+      const { resizer, sizes } = setupSplit({
+        splitProps: { step: 64 },
+        beforeProps: { collapsible: true, minWidth: 200, collapseThreshold: 100 },
+      });
+
+      resizer.focus();
+      fireEvent.keyDown(resizer, { key: 'ArrowLeft', code: 'ArrowLeft' });
+      expect(sizes()).toEqual(['236px', '764px']);
+
+      fireEvent.keyDown(resizer, { key: 'ArrowLeft', code: 'ArrowLeft' });
+      expect(sizes()).toEqual(['200px', '800px']);
+
+      fireEvent.keyDown(resizer, { key: 'ArrowLeft', code: 'ArrowLeft' });
+      expect(sizes()).toEqual(['0px', '1000px']);
+    });
+
+    it('collapses the pane after the resizer from its minimum with the arrow keys', () => {
+      const { resizer, sizes } = setupSplit({
+        splitProps: { step: 64 },
+        afterProps: { collapsible: true, minWidth: 650, collapseThreshold: 300 },
+      });
+
+      resizer.focus();
+      fireEvent.keyDown(resizer, { key: 'ArrowRight', code: 'ArrowRight' });
+      expect(sizes()).toEqual(['350px', '650px']);
+
+      fireEvent.keyDown(resizer, { key: 'ArrowRight', code: 'ArrowRight' });
+      expect(sizes()).toEqual(['1000px', '0px']);
+    });
+
+    it('keeps a pane collapsed when a snap point holds it closed', () => {
+      const paneRef = React.createRef<SplitPaneHandlers>();
+      const { resizer, sizes } = setupSplit({
+        splitProps: { snapPoints: [0], snapTolerance: 10 },
+        beforeProps: { ref: paneRef, collapsible: true },
+      });
+
+      act(() => paneRef.current!.collapse!());
+      resizer.focus();
+      fireEvent.keyDown(resizer, { key: 'ArrowRight', code: 'ArrowRight' });
+      expect(sizes()).toEqual(['0px', '1000px']);
+      expect(paneRef.current!.isCollapsed!()).toBe(true);
+
+      act(() => paneRef.current!.expand!());
+      expect(sizes()).toEqual(['300px', '700px']);
+    });
+
+    it('follows a new collapsedSize while collapsed', () => {
+      const { paneRef, sizes, setCollapsedSize } = setupStatefulSplit();
+
+      act(() => paneRef.current!.collapse!());
+      expect(sizes()).toEqual(['48px', '952px']);
+
+      setCollapsedSize(64);
+      expect(sizes()[0]).toBe('64px');
     });
 
     it('toggles with Enter, and expanding restores the size before the collapse', () => {

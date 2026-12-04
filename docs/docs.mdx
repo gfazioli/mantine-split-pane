@@ -456,7 +456,7 @@ A `ref` on `Split.Pane` receives the pane's `SplitPaneHandlers`, one object for 
 Set `collapsible` on a pane to let it fold away, as sidebars, consoles and inspectors do:
 
 - **Drag**: when a resizer moves the pane below `collapseThreshold`, the pane snaps to `collapsedSize` and the pane across the resizer takes the freed space. Drag back past the threshold and it opens again. A threshold below `minWidth` / `minHeight` makes the pane stop at its minimum first, then collapse once the pointer goes past the threshold.
-- **Keyboard**: the arrow keys collapse the pane the same way, and a key that grows a collapsed pane opens it at its threshold. <Kbd>Enter</Kbd> on an adjacent resizer collapses the pane, or expands it back to its size before the collapse.
+- **Keyboard**: the arrow keys collapse the pane the same way. A pane that stops at its minimum collapses on the next key that shrinks it, and a key that grows a collapsed pane opens it at its threshold. <Kbd>Enter</Kbd> on an adjacent resizer collapses the pane, or expands it back to its size before the collapse.
 - **Double-click**: with `collapseOnDoubleClick`, a double-click on an adjacent resizer collapses or expands the pane instead of resetting the panes to their initial sizes.
 - **Ref**: the pane's handle gains `collapse()`, `expand()`, `toggleCollapse()` and `isCollapsed()`.
 

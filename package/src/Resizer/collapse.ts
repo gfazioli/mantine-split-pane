@@ -76,9 +76,23 @@ export function resolveCollapse({
   return null;
 }
 
+export interface KeyboardDeltaInput extends ResolveCollapseInput {
+  /** Minimum size of the pane before the resizer */
+  beforeMin?: number;
+  /** Minimum size of the pane after the resizer */
+  afterMin?: number;
+}
+
+/** The pane sits at its minimum, within a pixel of rounding */
+function isAtMin(size: number, min: number | undefined) {
+  return min !== undefined && size < min + 1;
+}
+
 /**
- * A keyboard step is smaller than the gap between a collapsed pane and its threshold, so a key that
- * grows a collapsed pane jumps straight to the size at which it opens.
+ * A keyboard step starts from the pane's current size, which never goes below its minimum, so a
+ * key alone cannot cross the gap between a pane and its threshold: a key that grows a collapsed
+ * pane jumps straight to the size at which it opens, and a key that shrinks a collapsible pane
+ * already at its minimum collapses it.
  */
 export function getKeyboardDelta({
   beforeSize,
@@ -86,7 +100,9 @@ export function getKeyboardDelta({
   delta,
   before,
   after,
-}: ResolveCollapseInput): number {
+  beforeMin,
+  afterMin,
+}: KeyboardDeltaInput): number {
   if (before?.collapsed && delta > 0) {
     return Math.max(delta, getExpandSize(before) - beforeSize);
   }
@@ -95,7 +111,23 @@ export function getKeyboardDelta({
     return Math.min(delta, afterSize - getExpandSize(after));
   }
 
+  if (before && !before.collapsed && delta < 0 && isAtMin(beforeSize, beforeMin)) {
+    return Math.min(delta, before.collapsedSize - beforeSize);
+  }
+
+  if (after && !after.collapsed && delta > 0 && isAtMin(afterSize, afterMin)) {
+    return Math.max(delta, afterSize - after.collapsedSize);
+  }
+
   return delta;
+}
+
+/**
+ * A collapsed pane that a move did not collapse again stays collapsed while it has not grown past
+ * its collapsed size: a snap point or a limit can hold it there after a key asked it to open.
+ */
+export function staysCollapsed(pane: PaneCollapse | undefined, size: number) {
+  return !!pane?.collapsed && size <= pane.collapsedSize;
 }
 
 export interface CollapseCandidate {
