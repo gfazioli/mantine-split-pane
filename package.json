@@ -102,8 +102,8 @@
     "postcss": "^8.5.23",
     "rollup": "^4.62.3",
     "sharp": "^0.35.5",
-    "syncpack/minimatch": "^11.0.5",
-    "tar": "^7.5.19",
-    "ws": "^8.21.1"
+    "syncpack/minimatch": "^11.0.8",
+    "tar": "^8.1.2",
+    "ws": "^8.23.0"
   }
 }
