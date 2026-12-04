@@ -1393,6 +1393,47 @@ describe('Split', () => {
       expect(widths()).toEqual(['0px', '0px', '900px']);
     });
 
+    it('marks the pane before reporting its sizes, so a grow pane is measured out of the flex layout', () => {
+      const paneRef = React.createRef<SplitPaneHandlers>();
+      const marked: boolean[] = [];
+      const { pane1 } = setupSplit({
+        resizerProps: {
+          onResizeEnd: () => marked.push(pane1.hasAttribute('data-collapsed')),
+        },
+        beforeProps: { ref: paneRef, collapsible: true, grow: true },
+        afterProps: { grow: true },
+      });
+
+      act(() => paneRef.current!.collapse!());
+      act(() => paneRef.current!.expand!());
+      expect(marked).toEqual([true, false]);
+      expect(pane1).not.toHaveAttribute('data-collapsed');
+    });
+
+    it('collapses a pane from a parent effect on mount', () => {
+      const paneRef = React.createRef<SplitPaneHandlers>();
+
+      function Parent() {
+        React.useEffect(() => {
+          paneRef.current!.collapse!();
+        }, []);
+
+        return (
+          <Split>
+            <Split.Pane ref={paneRef} collapsible>
+              Pane 1
+            </Split.Pane>
+            <Split.Resizer />
+            <Split.Pane>Pane 2</Split.Pane>
+          </Split>
+        );
+      }
+
+      render(<Parent />);
+      expect(paneRef.current!.isCollapsed!()).toBe(true);
+      expect(paneRef.current!.splitPane).toHaveAttribute('data-collapsed');
+    });
+
     it('expands a middle pane from the open pane, leaving a collapsed rail alone', () => {
       const firstRef = React.createRef<SplitPaneHandlers>();
       const middleRef = React.createRef<SplitPaneHandlers>();

@@ -279,6 +279,13 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     }
 
     collapsedRef.current = next;
+    // The attribute takes a grow pane out of the flex layout: set it now, not at the next render,
+    // so the sizes a resizer reports in this same event are measured on the new layout
+    if (next) {
+      localRef.current?.setAttribute('data-collapsed', 'true');
+    } else {
+      localRef.current?.removeAttribute('data-collapsed');
+    }
     setCollapsedState(next);
     onCollapseChange?.(next);
   };
