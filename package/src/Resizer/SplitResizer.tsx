@@ -726,6 +726,8 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
 
     if (!rail) {
       syncCollapsed(target, collapse, targetSize, settings.collapsedSize);
+      // The divider leaves any snap zone it was in
+      reportSnap(null);
       reportSizes(true);
     }
 
