@@ -501,9 +501,11 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     }
   }, [getInitialVerticalSize, getInitialHorizontalSize]);
 
-  // A collapsed pane follows its collapsedSize when that changes (a new value, a breakpoint)
+  // A collapsed pane follows its collapsedSize when that changes (a new value, a breakpoint). It
+  // reads the ref, not this render's state: an orientation change expands the pane in the effect
+  // above, in this same commit.
   useEffect(() => {
-    if (!collapsed || !localRef.current) {
+    if (!collapsedRef.current || !localRef.current) {
       return;
     }
 

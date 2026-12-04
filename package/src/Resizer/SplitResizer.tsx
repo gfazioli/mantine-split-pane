@@ -37,7 +37,7 @@ import {
   getKeyboardDelta,
   pickCollapseSide,
   resolveCollapse,
-  staysCollapsed,
+  endsCollapsed,
 } from './collapse';
 import {
   calculateSnappedPaneSizes,
@@ -608,13 +608,13 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
     const startSizes = mode === 'pointer' ? dragStartSizesRef.current : null;
     syncCollapsed(
       before,
-      collapse?.side === 'before' || staysCollapsed(beforeCollapse, nextSizes.beforeSize),
+      collapse?.side === 'before' || endsCollapsed(beforeCollapse, nextSizes.beforeSize),
       startSizes?.before ?? beforeSize,
       beforeCollapse?.collapsedSize
     );
     syncCollapsed(
       after,
-      collapse?.side === 'after' || staysCollapsed(afterCollapse, nextSizes.afterSize),
+      collapse?.side === 'after' || endsCollapsed(afterCollapse, nextSizes.afterSize),
       startSizes?.after ?? afterSize,
       afterCollapse?.collapsedSize
     );
@@ -681,7 +681,9 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
     }
 
     const collapse = action === 'toggle' ? !settings.collapsed : action === 'collapse';
-    if (collapse === settings.collapsed) {
+    // A collapsed neighbour neither takes the space nor gives its rail away: the pane's other
+    // resizer gets the turn
+    if (collapse === settings.collapsed || other.isCollapsed?.()) {
       return false;
     }
 
@@ -690,10 +692,6 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
     let nextTargetSize: number;
 
     if (collapse) {
-      if (other.isCollapsed?.()) {
-        return false;
-      }
-
       nextTargetSize = Math.min(settings.collapsedSize, targetSize + otherSize);
     } else {
       const wanted = clamp(

@@ -12,4 +12,9 @@
   &[data-orientation='horizontal'] {
     flex-direction: column;
   }
+
+  /* A collapsed pane keeps its collapsed size, even a grow pane */
+  &[data-collapsed] {
+    flex: none;
+  }
 }
