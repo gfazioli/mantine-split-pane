@@ -32,7 +32,13 @@ import {
 import type { SPLIT_PANE_SIZE, SplitPaneHandlers } from '../Pane/SplitPane';
 import { useSplitContext } from '../Split.context';
 import type { ResponsiveValue } from '../types';
-import { getExpandSize, getKeyboardDelta, pickCollapseSide, resolveCollapse } from './collapse';
+import {
+  getExpandSize,
+  getKeyboardDelta,
+  pickCollapseSide,
+  resolveCollapse,
+  staysCollapsed,
+} from './collapse';
 import {
   calculateSnappedPaneSizes,
   DEFAULT_SNAP_TOLERANCE,
@@ -483,6 +489,14 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
   // The sizes the panes had when the drag started: a pane the drag collapses expands back to it
   const dragStartSizesRef = useRef<{ before: number; after: number } | null>(null);
 
+  // Ends the drag in progress, `null` when there is none: a resizer disabled mid-drag ends it
+  const endDragRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (disabled) {
+      endDragRef.current?.();
+    }
+  }, [disabled]);
+
   /** The two panes around the resizer, `null` until both are mounted */
   const getPanes = () => {
     const before = beforeRef?.current;
@@ -533,7 +547,8 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
    * snap points and the collapse thresholds. Used by both pointer drag and the arrow keys.
    *
    * @param delta - The pixel offset to apply (positive = move right or down)
-   * @param mode - `pointer` follows the pointer; `keyboard` jumps a collapsed pane open
+   * @param mode - `pointer` follows the pointer; `keyboard` jumps over a collapsible pane's dead
+   * zone, to open it or to collapse it
    */
   const processSize = (delta: number, mode: 'pointer' | 'keyboard') => {
     const panes = getPanes();
@@ -554,7 +569,10 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
       before: beforeCollapse,
       after: afterCollapse,
     };
-    const nextDelta = mode === 'keyboard' ? getKeyboardDelta(collapseInput) : delta;
+    const nextDelta =
+      mode === 'keyboard'
+        ? getKeyboardDelta({ ...collapseInput, beforeMin: getMin(before), afterMin: getMin(after) })
+        : delta;
     const collapse = resolveCollapse({ ...collapseInput, delta: nextDelta });
     const nextSizes =
       collapse ??
@@ -590,13 +608,13 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
     const startSizes = mode === 'pointer' ? dragStartSizesRef.current : null;
     syncCollapsed(
       before,
-      collapse?.side === 'before',
+      collapse?.side === 'before' || staysCollapsed(beforeCollapse, nextSizes.beforeSize),
       startSizes?.before ?? beforeSize,
       beforeCollapse?.collapsedSize
     );
     syncCollapsed(
       after,
-      collapse?.side === 'after',
+      collapse?.side === 'after' || staysCollapsed(afterCollapse, nextSizes.afterSize),
       startSizes?.after ?? afterSize,
       afterCollapse?.collapsedSize
     );
@@ -781,11 +799,13 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
     if (event.type === 'mousedown') {
       document.addEventListener('mousemove', handleMove);
       document.addEventListener('mouseup', handleMouseUp);
+      endDragRef.current = handleMouseUp;
     }
 
     if (event.type === 'touchstart') {
       document.addEventListener('touchmove', handleMove);
       document.addEventListener('touchend', handleTouchEnd);
+      endDragRef.current = handleTouchEnd;
     }
 
     onResizeStart?.();
@@ -833,6 +853,7 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
   const finishDrag = () => {
     document.body.style.cursor = 'initial';
     dragStartSizesRef.current = null;
+    endDragRef.current = null;
 
     const panes = getPanes();
     if (!panes) {

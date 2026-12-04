@@ -4,6 +4,7 @@ import {
   getKeyboardDelta,
   pickCollapseSide,
   resolveCollapse,
+  staysCollapsed,
   type PaneCollapse,
 } from './collapse';
 
@@ -125,6 +126,54 @@ describe('getKeyboardDelta', () => {
       })
     ).toBe(-8);
     expect(getKeyboardDelta({ beforeSize: 300, afterSize: 700, delta: 8, before: pane() })).toBe(8);
+  });
+});
+
+describe('getKeyboardDelta from the minimum', () => {
+  it('collapses a pane already at its minimum when a key shrinks it', () => {
+    expect(
+      getKeyboardDelta({
+        beforeSize: 200,
+        afterSize: 800,
+        delta: -8,
+        before: pane(),
+        beforeMin: 200,
+      })
+    ).toBe(-200);
+    expect(
+      getKeyboardDelta({
+        beforeSize: 800,
+        afterSize: 200,
+        delta: 8,
+        after: pane({ collapsedSize: 48 }),
+        afterMin: 200,
+      })
+    ).toBe(152);
+  });
+
+  it('keeps the step of a pane above its minimum, or of one with no minimum', () => {
+    expect(
+      getKeyboardDelta({
+        beforeSize: 236,
+        afterSize: 764,
+        delta: -64,
+        before: pane(),
+        beforeMin: 200,
+      })
+    ).toBe(-64);
+    expect(getKeyboardDelta({ beforeSize: 200, afterSize: 800, delta: -8, before: pane() })).toBe(
+      -8
+    );
+  });
+});
+
+describe('staysCollapsed', () => {
+  it('holds a collapsed pane that has not grown past its collapsed size', () => {
+    expect(staysCollapsed(pane({ collapsed: true }), 0)).toBe(true);
+    expect(staysCollapsed(pane({ collapsed: true, collapsedSize: 48 }), 48)).toBe(true);
+    expect(staysCollapsed(pane({ collapsed: true }), 8)).toBe(false);
+    expect(staysCollapsed(pane(), 0)).toBe(false);
+    expect(staysCollapsed(undefined, 0)).toBe(false);
   });
 });
 

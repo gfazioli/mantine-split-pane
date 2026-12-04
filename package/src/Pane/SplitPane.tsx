@@ -501,6 +501,19 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     }
   }, [getInitialVerticalSize, getInitialHorizontalSize]);
 
+  // A collapsed pane follows its collapsedSize when that changes (a new value, a breakpoint)
+  useEffect(() => {
+    if (!collapsed || !localRef.current) {
+      return;
+    }
+
+    const axis = ctx.orientation === 'vertical' ? 'width' : 'height';
+    const size = `${getCollapsedPx(axis)}px`;
+    if (localRef.current.style[axis] !== size) {
+      localRef.current.style[axis] = size;
+    }
+  }, [collapsed, collapsedSize, ctx.orientation]);
+
   // Container resize tracking: recalculate percentage-based sizes
   useEffect(() => {
     if (!ctx.containerSize || !localRef.current) {
