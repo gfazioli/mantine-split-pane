@@ -279,6 +279,12 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     }
 
     collapsedRef.current = next;
+    if (!next) {
+      // The ratio stored when the pane collapsed is its collapsed size: an expansion that stores
+      // none (the arrow keys) must not leave it for the next container resize
+      hasBeenDraggedRef.current = false;
+      dragRatioRef.current = null;
+    }
     // The attribute takes a grow pane out of the flex layout: set it now, not at the next render,
     // so the sizes a resizer reports in this same event are measured on the new layout
     if (next) {
@@ -489,13 +495,15 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     }
   }, [getInitialVerticalSize, getInitialHorizontalSize]);
 
-  // Re-apply sizes when orientation or size-related props change
+  // Re-apply sizes when orientation or size-related props change. A collapsed pane stays collapsed
+  // (a layout stored from `onResizeEnd` writes its collapsed size back into `initialWidth`, and a
+  // breakpoint can change a size right after a collapse on mount), on the axis of the new
+  // orientation, where `expand()` opens it at its initial size.
+  const appliedOrientationRef = useRef(ctx.orientation);
   useEffect(() => {
     // Reset drag state when props change (user changed breakpoint or prop values)
     hasBeenDraggedRef.current = false;
     dragRatioRef.current = null;
-    // The pane is back at its initial size, so it is no longer collapsed
-    setCollapsed(false);
 
     const newWidth = getInitialVerticalSize();
     const newHeight = getInitialHorizontalSize();
@@ -503,19 +511,38 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     initialWidthRef.current = newWidth ?? null;
     initialHeightRef.current = newHeight ?? null;
 
-    if (localRef.current) {
-      localRef.current.style.width = withPx(newWidth ?? 'auto');
-      localRef.current.style.height = withPx(newHeight ?? 'auto');
+    const orientationChanged = appliedOrientationRef.current !== ctx.orientation;
+    appliedOrientationRef.current = ctx.orientation;
+
+    if (!localRef.current) {
+      return;
+    }
+
+    localRef.current.style.width = withPx(newWidth ?? 'auto');
+    localRef.current.style.height = withPx(newHeight ?? 'auto');
+
+    if (collapsedRef.current) {
+      const axis = ctx.orientation === 'vertical' ? 'width' : 'height';
+      const collapsedPx = getCollapsedPx(axis);
+      if (orientationChanged) {
+        const initialPx = axis === 'width' ? newWidth : newHeight;
+        preCollapseSizeRef.current =
+          typeof initialPx === 'number' && initialPx > collapsedPx ? initialPx : undefined;
+      }
+      localRef.current.style[axis] = `${collapsedPx}px`;
     }
   }, [getInitialVerticalSize, getInitialHorizontalSize]);
 
   // A collapsed pane follows its collapsedSize when that changes (a new value, a breakpoint), and
   // the neighbour that took its space absorbs the difference, through the resizer `collapse()`
   // picks. A layout effect, so it runs before the resizers' passive relinking drops their links,
-  // and before paint. On an orientation change the reset effect above, passive, runs after it and
-  // expands the pane.
+  // and before paint. An orientation change is left to the reset effect above, which runs after it.
   useIsomorphicEffect(() => {
-    if (!collapsedRef.current || !localRef.current) {
+    if (
+      !collapsedRef.current ||
+      !localRef.current ||
+      appliedOrientationRef.current !== ctx.orientation
+    ) {
       return;
     }
 

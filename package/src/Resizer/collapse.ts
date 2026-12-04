@@ -38,12 +38,16 @@ export function getExpandSize(pane: PaneCollapse) {
   return Math.max(pane.threshold, pane.collapsedSize + COLLAPSE_HYSTERESIS);
 }
 
-function shouldCollapse(pane: PaneCollapse, rawSize: number) {
-  if (rawSize < pane.threshold || rawSize <= pane.collapsedSize) {
-    return true;
+function shouldCollapse(pane: PaneCollapse, rawSize: number, shrinking: boolean) {
+  // A collapsed pane stays collapsed until it is moved past the size at which it opens
+  if (pane.collapsed) {
+    return rawSize < getExpandSize(pane);
   }
 
-  return pane.collapsed && rawSize < getExpandSize(pane);
+  // An open pane collapses only on a move that shrinks it, as in Mantine's Splitter: one that sits
+  // below its threshold (an expand() the neighbour's min held back) is not closed by a nudge that
+  // grows it
+  return shrinking && (rawSize < pane.threshold || rawSize <= pane.collapsedSize);
 }
 
 /**
@@ -63,12 +67,12 @@ export function resolveCollapse({
 }: ResolveCollapseInput): ResolveCollapseResult | null {
   const total = beforeSize + afterSize;
 
-  if (before && shouldCollapse(before, beforeSize + delta)) {
+  if (before && shouldCollapse(before, beforeSize + delta, delta < 0)) {
     const size = Math.min(before.collapsedSize, total);
     return { side: 'before', beforeSize: size, afterSize: total - size };
   }
 
-  if (after && shouldCollapse(after, afterSize - delta)) {
+  if (after && shouldCollapse(after, afterSize - delta, delta > 0)) {
     const size = Math.min(after.collapsedSize, total);
     return { side: 'after', beforeSize: total - size, afterSize: size };
   }
