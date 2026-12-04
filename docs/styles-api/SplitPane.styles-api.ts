@@ -8,5 +8,8 @@ export const SplitPaneStylesApi: StylesApiData<SplitPaneFactory> = {
 
   vars: {},
 
-  modifiers: [{ modifier: 'data-orientation', selector: 'root', value: 'horizontal | vertical' }],
+  modifiers: [
+    { modifier: 'data-orientation', selector: 'root', value: 'horizontal | vertical' },
+    { modifier: 'data-collapsed', selector: 'root', condition: 'The pane is collapsed' },
+  ],
 };

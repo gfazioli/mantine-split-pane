@@ -24,5 +24,9 @@ export const SplitResizerStylesApi: StylesApiData<SplitResizerFactory> = {
     },
   },
 
-  //modifiers: [{ modifier: 'data-mode', selector: 'pane', value: 'horizontal | vertical' }],
+  modifiers: [
+    { modifier: 'data-orientation', selector: 'root', value: 'horizontal | vertical' },
+    { modifier: 'data-snapping', selector: 'root', condition: 'The resizer is inside a snap zone' },
+    { modifier: 'data-disabled', selector: 'root', condition: '`disabled` prop is set' },
+  ],
 };

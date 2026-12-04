@@ -47,6 +47,8 @@ It requires **Mantine 9.x** and **React 19**.
 - Context-based prop inheritance: resizer props set on `Split` cascade to all children
 - Per-resizer overrides for full control
 - Snap points for common pane sizes during drag and keyboard resizing
+- Collapsible panes: drag past a threshold, press Enter, double-click (opt-in) or call `collapse()` / `expand()` on the pane's ref; collapse to nothing or to a rail (`collapsedSize`)
+- Disabled resizers (`disabled`) to lock a divider in place, per resizer or for the whole `Split`
 - `autoResizers` mode to automatically insert resizers between panes
 - `Split.Dynamic` helper to generate panes from a configuration array
 - Resize lifecycle events (`onResizeStart`, `onResizing`, `onResizeEnd`) on both pane and resizer — fired on drag, keyboard resize, and double-click reset
@@ -64,7 +66,7 @@ Since v9.3, Mantine core ships its own [Splitter](https://mantine.dev/core/split
 - **Responsive everything** — orientation, pane sizes, min/max and snap points accept Mantine breakpoint maps; core's orientation and sizes are plain values
 - **Config-driven layouts** — `Split.Dynamic` generates panes and resizers from a `PaneConfig[]` array
 
-Core's Splitter shines for simple proportional layouts and ships collapsible panes plus the headless `use-splitter` hook. See the full comparison in the [documentation](https://gfazioli.github.io/mantine-split-pane/).
+Core's Splitter shines for simple proportional layouts and ships controlled sizes plus the headless `use-splitter` hook. See the full comparison in the [documentation](https://gfazioli.github.io/mantine-split-pane/).
 
 ## Installation
 
