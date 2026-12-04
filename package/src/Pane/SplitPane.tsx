@@ -260,6 +260,11 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
   const hasBeenDraggedRef = useRef(false);
   // Store the ratio of the drag position relative to the container
   const dragRatioRef = useRef<number | null>(null);
+  // Forget the drag, so a container resize no longer scales the pane from its ratio
+  const clearDragRatio = () => {
+    hasBeenDraggedRef.current = false;
+    dragRatioRef.current = null;
+  };
   // Store the previous container size to detect changes
   const prevContainerSizeRef = useRef<{ width: number; height: number } | null>(null);
 
@@ -268,6 +273,7 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
   const [collapsed, setCollapsedState] = useState(false);
   const collapsedRef = useRef(false);
   const preCollapseSizeRef = useRef<number | undefined>(undefined);
+  const splitAxis = ctx.orientation === 'vertical' ? 'width' : 'height';
 
   const setCollapsed = (next: boolean, preCollapseSize?: number) => {
     if (next && preCollapseSize !== undefined) {
@@ -279,18 +285,15 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     }
 
     collapsedRef.current = next;
-    if (!next) {
-      // The ratio stored when the pane collapsed is its collapsed size: an expansion that stores
-      // none (the arrow keys) must not leave it for the next container resize
-      hasBeenDraggedRef.current = false;
-      dragRatioRef.current = null;
-    }
     // The attribute takes a grow pane out of the flex layout: set it now, not at the next render,
-    // so the sizes a resizer reports in this same event are measured on the new layout
+    // so the sizes a resizer reports in this same event are measured on the new layout. The ratio
+    // stored when the pane collapsed is its collapsed size: an expansion that stores none (the
+    // arrow keys) must not leave it for the next container resize.
     if (next) {
       localRef.current?.setAttribute('data-collapsed', 'true');
     } else {
       localRef.current?.removeAttribute('data-collapsed');
+      clearDragRatio();
     }
     setCollapsedState(next);
     onCollapseChange?.(next);
@@ -502,8 +505,7 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
   const appliedOrientationRef = useRef(ctx.orientation);
   useEffect(() => {
     // Reset drag state when props change (user changed breakpoint or prop values)
-    hasBeenDraggedRef.current = false;
-    dragRatioRef.current = null;
+    clearDragRatio();
 
     const newWidth = getInitialVerticalSize();
     const newHeight = getInitialHorizontalSize();
@@ -522,14 +524,13 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     localRef.current.style.height = withPx(newHeight ?? 'auto');
 
     if (collapsedRef.current) {
-      const axis = ctx.orientation === 'vertical' ? 'width' : 'height';
-      const collapsedPx = getCollapsedPx(axis);
+      const collapsedPx = getCollapsedPx(splitAxis);
       if (orientationChanged) {
-        const initialPx = axis === 'width' ? newWidth : newHeight;
+        const initialPx = splitAxis === 'width' ? newWidth : newHeight;
         preCollapseSizeRef.current =
           typeof initialPx === 'number' && initialPx > collapsedPx ? initialPx : undefined;
       }
-      localRef.current.style[axis] = `${collapsedPx}px`;
+      localRef.current.style[splitAxis] = `${collapsedPx}px`;
     }
   }, [getInitialVerticalSize, getInitialHorizontalSize]);
 
@@ -546,15 +547,14 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
       return;
     }
 
-    const axis = ctx.orientation === 'vertical' ? 'width' : 'height';
-    const size = `${getCollapsedPx(axis)}px`;
-    if (localRef.current.style[axis] === size) {
+    const size = `${getCollapsedPx(splitAxis)}px`;
+    if (localRef.current.style[splitAxis] === size) {
       return;
     }
 
     const resizers = getPaneInternals(handle)?.resizers;
     if (!resizers?.before?.run('after', 'rail') && !resizers?.after?.run('before', 'rail')) {
-      localRef.current.style[axis] = size;
+      localRef.current.style[splitAxis] = size;
     }
   }, [collapsed, collapsedSize, ctx.orientation]);
 
@@ -591,9 +591,8 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     // A collapsed pane keeps its collapsed size, recomputed for a percentage; a grow one too, as
     // it is out of the flex layout while collapsed
     if (collapsedRef.current) {
-      const axis = ctx.orientation === 'vertical' ? 'width' : 'height';
-      if (axis === 'width' ? widthChanged : heightChanged) {
-        localRef.current.style[axis] = `${getCollapsedPx(axis)}px`;
+      if (splitAxis === 'width' ? widthChanged : heightChanged) {
+        localRef.current.style[splitAxis] = `${getCollapsedPx(splitAxis)}px`;
       }
       return;
     }
@@ -706,8 +705,7 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     }
 
     // Clear drag state on reset
-    hasBeenDraggedRef.current = false;
-    dragRatioRef.current = null;
+    clearDragRatio();
     setCollapsed(false);
 
     if (ctx.orientation === 'vertical') {

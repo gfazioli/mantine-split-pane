@@ -123,6 +123,29 @@ function setupSplit({
   return wireSplit(vertical);
 }
 
+/** A parent that collapses its first pane from an effect on mount */
+function CollapsedOnMount({
+  paneRef,
+  initialWidth,
+}: {
+  paneRef: React.RefObject<SplitPaneHandlers | null>;
+  initialWidth?: React.ComponentProps<typeof Split.Pane>['initialWidth'];
+}) {
+  React.useEffect(() => {
+    paneRef.current!.collapse!();
+  }, []);
+
+  return (
+    <Split>
+      <Split.Pane ref={paneRef} initialWidth={initialWidth} collapsible>
+        Pane 1
+      </Split.Pane>
+      <Split.Resizer />
+      <Split.Pane grow>Pane 2</Split.Pane>
+    </Split>
+  );
+}
+
 /** Presses the resizer at its centre, where the tests' drags are measured from */
 function press(resizer: HTMLElement) {
   const rect = resizer.getBoundingClientRect();
@@ -1296,42 +1319,21 @@ describe('Split', () => {
     });
 
     it('stays collapsed when a breakpoint changes its initial size after a collapse on mount', () => {
-      const originalMatchMedia = window.matchMedia;
       const paneRef = React.createRef<SplitPaneHandlers>();
-
-      function Parent() {
-        React.useEffect(() => {
-          paneRef.current!.collapse!();
-        }, []);
-
-        return (
-          <Split>
-            <Split.Pane ref={paneRef} initialWidth={{ base: 200, md: 300 }} collapsible>
-              Pane 1
-            </Split.Pane>
-            <Split.Resizer />
-            <Split.Pane grow>Pane 2</Split.Pane>
-          </Split>
-        );
-      }
-
-      window.matchMedia = ((query: string) => ({
+      // Every breakpoint matches, so `md` takes over from `base` after the first render
+      const matchMedia = window.matchMedia as jest.Mock;
+      const defaultMatchMedia = matchMedia.getMockImplementation()!;
+      matchMedia.mockImplementation((query: string) => ({
+        ...defaultMatchMedia(query),
         matches: true,
-        media: query,
-        onchange: null,
-        addListener: () => {},
-        removeListener: () => {},
-        addEventListener: () => {},
-        removeEventListener: () => {},
-        dispatchEvent: () => false,
-      })) as typeof window.matchMedia;
+      }));
 
       try {
-        render(<Parent />);
+        render(<CollapsedOnMount paneRef={paneRef} initialWidth={{ base: 200, md: 300 }} />);
         expect(paneRef.current!.isCollapsed!()).toBe(true);
         expect(paneRef.current!.splitPane!.style.width).toBe('0px');
       } finally {
-        window.matchMedia = originalMatchMedia;
+        matchMedia.mockImplementation(defaultMatchMedia);
       }
     });
 
@@ -1578,23 +1580,7 @@ describe('Split', () => {
     it('collapses a pane from a parent effect on mount', () => {
       const paneRef = React.createRef<SplitPaneHandlers>();
 
-      function Parent() {
-        React.useEffect(() => {
-          paneRef.current!.collapse!();
-        }, []);
-
-        return (
-          <Split>
-            <Split.Pane ref={paneRef} collapsible>
-              Pane 1
-            </Split.Pane>
-            <Split.Resizer />
-            <Split.Pane>Pane 2</Split.Pane>
-          </Split>
-        );
-      }
-
-      render(<Parent />);
+      render(<CollapsedOnMount paneRef={paneRef} />);
       expect(paneRef.current!.isCollapsed!()).toBe(true);
       expect(paneRef.current!.splitPane).toHaveAttribute('data-collapsed');
     });

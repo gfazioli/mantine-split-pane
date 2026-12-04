@@ -358,6 +358,11 @@ const variantColorResolver: SplitResizerVariantColorsResolver = ({
   return colors;
 };
 
+/** The point of a mouse event, or the first touch of a touch event */
+function getPoint(event: MouseEvent | TouchEvent | React.MouseEvent | React.TouchEvent) {
+  return 'touches' in event ? event.touches[0] : event;
+}
+
 export const defaultProps: Partial<SplitResizerContextProps> = {
   orientation: 'vertical',
   opacity: 0.8,
@@ -685,10 +690,12 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
     }
 
     const rail = action === 'rail';
-    const collapse = rail || (action === 'toggle' ? !settings.collapsed : action === 'collapse');
+    // A rail move keeps the pane collapsed, at its new collapsed size
+    const collapse = action === 'toggle' ? !settings.collapsed : action !== 'expand';
+    const unchanged = rail ? !settings.collapsed : collapse === settings.collapsed;
     // A collapsed neighbour neither takes the space nor gives its rail away: the pane's other
     // resizer gets the turn
-    if ((rail ? !settings.collapsed : collapse === settings.collapsed) || other.isCollapsed?.()) {
+    if (unchanged || other.isCollapsed?.()) {
       return false;
     }
 
@@ -797,7 +804,7 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
     dragStartSizesRef.current = panes
       ? { before: getSize(panes.beforePane), after: getSize(panes.afterPane) }
       : null;
-    const point = 'touches' in event ? event.touches[0] : event;
+    const point = getPoint(event);
     const grabOffset = point ? getPointerOffset(point) : 0;
     grabOffsetRef.current = Number.isFinite(grabOffset) ? grabOffset : 0;
 
@@ -826,8 +833,9 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
 
   /** The pointer's distance from the resizer's centre along the split axis */
   const getPointerOffset = (point: { clientX: number; clientY: number }) => {
-    const computedStyle = window.getComputedStyle(containerRef.current!);
-    const rect = containerRef.current!.getBoundingClientRect();
+    const container = containerRef.current!;
+    const computedStyle = window.getComputedStyle(container);
+    const rect = container.getBoundingClientRect();
 
     if (orientation === 'vertical') {
       return point.clientX - rect.left - parseFloat(computedStyle.getPropertyValue('width')) / 2;
@@ -851,8 +859,7 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
     event.preventDefault();
     event.stopPropagation();
 
-    const point = 'clientX' in event ? event : event.touches[0];
-    return processSize(getPointerOffset(point) - grabOffsetRef.current, 'pointer');
+    return processSize(getPointerOffset(getPoint(event)) - grabOffsetRef.current, 'pointer');
   };
 
   /**
