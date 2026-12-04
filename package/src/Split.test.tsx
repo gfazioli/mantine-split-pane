@@ -84,6 +84,71 @@ function setupVerticalSplit(splitProps: TestSplitProps = {}, resizerProps: TestR
   return { pane1, pane2, resizer };
 }
 
+type TestPaneProps = Omit<React.ComponentProps<typeof Split.Pane>, 'children'>;
+
+interface SetupSplitOptions {
+  orientation?: 'vertical' | 'horizontal';
+  splitProps?: TestSplitProps;
+  resizerProps?: TestResizerProps;
+  beforeProps?: TestPaneProps;
+  afterProps?: TestPaneProps;
+}
+
+/**
+ * Two panes of 300 and 700 pixels along the split axis, 200 across it, around a 10 pixel resizer.
+ * `dragTo(size)` moves the pointer to where the pane before the resizer would be `size` pixels.
+ */
+function setupSplit({
+  orientation = 'vertical',
+  splitProps = {},
+  resizerProps = {},
+  beforeProps = {},
+  afterProps = {},
+}: SetupSplitOptions = {}) {
+  const vertical = orientation === 'vertical';
+  const axis = vertical ? 'width' : 'height';
+  const cross = vertical ? 'height' : 'width';
+  const initial = (size: number) => (vertical ? { initialWidth: size } : { initialHeight: size });
+
+  render(
+    <Split orientation={orientation} {...splitProps}>
+      <Split.Pane {...initial(300)} {...beforeProps}>
+        Pane 1
+      </Split.Pane>
+      <Split.Resizer {...resizerProps} />
+      <Split.Pane {...initial(700)} {...afterProps}>
+        Pane 2
+      </Split.Pane>
+    </Split>
+  );
+
+  const resizer = screen.getByLabelText('Resize');
+  const pane1 = resizer.previousElementSibling as HTMLDivElement;
+  const pane2 = resizer.nextElementSibling as HTMLDivElement;
+
+  pane1.style[axis] = '300px';
+  pane1.style[cross] = '200px';
+  pane2.style[axis] = '700px';
+  pane2.style[cross] = '200px';
+  resizer.style[axis] = '10px';
+  resizer.style[cross] = '200px';
+
+  mockPaneRect(pane1, vertical ? 300 : 200, vertical ? 200 : 300);
+  mockPaneRect(pane2, vertical ? 700 : 200, vertical ? 200 : 700);
+  mockResizerRect(
+    resizer,
+    () => getNumericStyleSize(pane1.style[axis], 300),
+    vertical ? 10 : 200,
+    vertical ? 200 : 10
+  );
+
+  const dragTo = (size: number) =>
+    fireEvent.mouseMove(document, vertical ? { clientX: size + 5 } : { clientY: size + 5 });
+  const sizes = () => [pane1.style[axis], pane2.style[axis]];
+
+  return { pane1, pane2, resizer, dragTo, sizes };
+}
+
 function setupHorizontalSplit(
   splitProps: TestSplitProps = {},
   resizerProps: TestResizerProps = {}
@@ -594,6 +659,507 @@ describe('Split', () => {
       expect(pane2.style.width).toBe('690px');
       expect(firstRef.current?.splitPane).toBe(pane1);
       expect(secondRef.current?.splitPane).toBe(pane2);
+    });
+  });
+
+  describe('a disabled resizer (#93)', () => {
+    it.each(['vertical', 'horizontal'] as const)(
+      'ignores a mouse drag and fires no resize event (%s)',
+      (orientation) => {
+        const onResizeStart = jest.fn();
+        const onResizing = jest.fn();
+        const onResizeEnd = jest.fn();
+        const { resizer, dragTo, sizes } = setupSplit({
+          orientation,
+          resizerProps: { disabled: true, onResizeStart, onResizing, onResizeEnd },
+        });
+
+        fireEvent.mouseDown(resizer);
+        dragTo(500);
+        fireEvent.mouseUp(document);
+
+        expect(sizes()).toEqual(['300px', '700px']);
+        expect(onResizeStart).not.toHaveBeenCalled();
+        expect(onResizing).not.toHaveBeenCalled();
+        expect(onResizeEnd).not.toHaveBeenCalled();
+        expect(document.body.style.cursor).not.toBe(
+          orientation === 'vertical' ? 'col-resize' : 'row-resize'
+        );
+      }
+    );
+
+    it('ignores a touch drag', () => {
+      const onResizeStart = jest.fn();
+      const { resizer, sizes } = setupSplit({ resizerProps: { disabled: true, onResizeStart } });
+
+      fireEvent.touchStart(resizer, { touches: [{ clientX: 305 }] });
+      fireEvent.touchMove(document, { touches: [{ clientX: 505 }] });
+      fireEvent.touchEnd(document);
+
+      expect(sizes()).toEqual(['300px', '700px']);
+      expect(onResizeStart).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['vertical', 'ArrowRight'],
+      ['horizontal', 'ArrowDown'],
+    ] as const)('ignores the arrow keys (%s)', (orientation, key) => {
+      const onResizing = jest.fn();
+      const { resizer, sizes } = setupSplit({
+        orientation,
+        resizerProps: { disabled: true, onResizing },
+      });
+
+      resizer.focus();
+      fireEvent.keyDown(resizer, { key, code: key });
+      fireEvent.keyDown(resizer, { key, code: key, shiftKey: true });
+
+      expect(sizes()).toEqual(['300px', '700px']);
+      expect(onResizing).not.toHaveBeenCalled();
+    });
+
+    it('does not reset on a double-click, but still calls onDoubleClick', () => {
+      const onDoubleClick = jest.fn();
+      const onResizing = jest.fn();
+      const onResizeEnd = jest.fn();
+      const { pane1, pane2, resizer, sizes } = setupSplit({
+        resizerProps: { disabled: true, onDoubleClick, onResizing, onResizeEnd },
+      });
+      pane1.style.width = '500px';
+      pane2.style.width = '500px';
+
+      fireEvent.doubleClick(resizer);
+
+      expect(sizes()).toEqual(['500px', '500px']);
+      expect(onDoubleClick).toHaveBeenCalledTimes(1);
+      expect(onResizing).not.toHaveBeenCalled();
+      expect(onResizeEnd).not.toHaveBeenCalled();
+    });
+
+    it('never snaps', () => {
+      const onSnap = jest.fn();
+      const { resizer, dragTo } = setupSplit({
+        splitProps: { snapPoints: [400], step: 95 },
+        resizerProps: { disabled: true, onSnap },
+      });
+
+      fireEvent.mouseDown(resizer);
+      dragTo(402);
+      fireEvent.mouseUp(document);
+      resizer.focus();
+      fireEvent.keyDown(resizer, { key: 'ArrowRight', code: 'ArrowRight' });
+
+      expect(onSnap).not.toHaveBeenCalled();
+      expect(resizer).not.toHaveAttribute('data-snapping');
+    });
+
+    it('carries aria-disabled and data-disabled, and leaves the tab order', () => {
+      const { resizer } = setupSplit({ resizerProps: { disabled: true } });
+
+      expect(resizer).toHaveAttribute('aria-disabled', 'true');
+      expect(resizer).toHaveAttribute('data-disabled');
+      expect(resizer).toHaveAttribute('tabindex', '-1');
+      // No native disabled attribute: it would swallow the events of a tooltip or a custom handler
+      expect(resizer).not.toHaveAttribute('disabled');
+    });
+
+    it('has none of the disabled attributes by default', () => {
+      const { resizer } = setupSplit();
+
+      expect(resizer).not.toHaveAttribute('aria-disabled');
+      expect(resizer).not.toHaveAttribute('data-disabled');
+      expect(resizer).not.toHaveAttribute('tabindex');
+    });
+
+    it('cascades from Split to every resizer, autoResizers included', () => {
+      const { resizer, dragTo, sizes } = setupSplit({
+        splitProps: { autoResizers: true, disabled: true },
+      });
+
+      fireEvent.mouseDown(resizer);
+      dragTo(500);
+      fireEvent.mouseUp(document);
+
+      expect(resizer).toHaveAttribute('data-disabled');
+      expect(sizes()).toEqual(['300px', '700px']);
+    });
+
+    it('lets a resizer opt back in under a disabled Split', () => {
+      const { resizer, dragTo, sizes } = setupSplit({
+        splitProps: { disabled: true },
+        resizerProps: { disabled: false },
+      });
+
+      fireEvent.mouseDown(resizer);
+      dragTo(500);
+      fireEvent.mouseUp(document);
+
+      expect(resizer).not.toHaveAttribute('data-disabled');
+      expect(sizes()).toEqual(['500px', '500px']);
+    });
+
+    it('takes disabled from the resizerProps of Split.Dynamic', () => {
+      render(
+        <Split>
+          {Split.Dynamic({
+            panes: [
+              { id: 'a', content: 'Pane 1', resizerProps: { disabled: true } },
+              { id: 'b', content: 'Pane 2', resizerProps: { disabled: false } },
+              { id: 'c', content: 'Pane 3' },
+            ],
+          })}
+        </Split>
+      );
+
+      const [first, second] = screen.getAllByLabelText('Resize');
+      expect(first).toHaveAttribute('data-disabled');
+      expect(second).not.toHaveAttribute('data-disabled');
+    });
+  });
+
+  describe('collapsible panes (#55)', () => {
+    it('collapses the pane before the resizer below collapseThreshold, and opens it again past it', () => {
+      const onCollapseChange = jest.fn();
+      const { pane1, resizer, dragTo, sizes } = setupSplit({
+        beforeProps: { collapsible: true, collapseThreshold: 100, onCollapseChange },
+      });
+
+      fireEvent.mouseDown(resizer);
+      dragTo(150);
+      expect(sizes()).toEqual(['150px', '850px']);
+      expect(onCollapseChange).not.toHaveBeenCalled();
+
+      dragTo(50);
+      expect(sizes()).toEqual(['0px', '1000px']);
+      expect(pane1).toHaveAttribute('data-collapsed');
+      expect(onCollapseChange).toHaveBeenLastCalledWith(true);
+
+      // Still below the threshold: the pane stays collapsed and the event does not repeat
+      dragTo(80);
+      expect(sizes()).toEqual(['0px', '1000px']);
+      expect(onCollapseChange).toHaveBeenCalledTimes(1);
+
+      dragTo(150);
+      fireEvent.mouseUp(document);
+      expect(sizes()).toEqual(['150px', '850px']);
+      expect(pane1).not.toHaveAttribute('data-collapsed');
+      expect(onCollapseChange).toHaveBeenLastCalledWith(false);
+      expect(onCollapseChange).toHaveBeenCalledTimes(2);
+    });
+
+    it('collapses the pane after the resizer', () => {
+      const onCollapseChange = jest.fn();
+      const { pane2, resizer, dragTo, sizes } = setupSplit({
+        afterProps: { collapsible: true, collapseThreshold: 100, onCollapseChange },
+      });
+
+      fireEvent.mouseDown(resizer);
+      dragTo(950);
+      fireEvent.mouseUp(document);
+
+      expect(sizes()).toEqual(['1000px', '0px']);
+      expect(pane2).toHaveAttribute('data-collapsed');
+      expect(onCollapseChange).toHaveBeenCalledWith(true);
+    });
+
+    it('collapses in horizontal orientation', () => {
+      const { pane1, resizer, dragTo, sizes } = setupSplit({
+        orientation: 'horizontal',
+        beforeProps: { collapsible: true, collapseThreshold: 100 },
+      });
+
+      fireEvent.mouseDown(resizer);
+      dragTo(40);
+      fireEvent.mouseUp(document);
+
+      expect(sizes()).toEqual(['0px', '1000px']);
+      expect(pane1).toHaveAttribute('data-collapsed');
+    });
+
+    it('stops at minWidth, then bypasses it to collapse below the threshold', () => {
+      const { resizer, dragTo, sizes } = setupSplit({
+        beforeProps: { collapsible: true, minWidth: 200, collapseThreshold: 100 },
+      });
+
+      fireEvent.mouseDown(resizer);
+      dragTo(150);
+      expect(sizes()).toEqual(['200px', '800px']);
+
+      dragTo(50);
+      fireEvent.mouseUp(document);
+      expect(sizes()).toEqual(['0px', '1000px']);
+    });
+
+    it('defaults the threshold to the minimum along the split axis', () => {
+      const { resizer, dragTo, sizes } = setupSplit({
+        beforeProps: { collapsible: true, minWidth: 200, minHeight: 50 },
+      });
+
+      fireEvent.mouseDown(resizer);
+      dragTo(190);
+      fireEvent.mouseUp(document);
+
+      expect(sizes()).toEqual(['0px', '1000px']);
+    });
+
+    it('collapses to collapsedSize', () => {
+      const { resizer, dragTo, sizes } = setupSplit({
+        beforeProps: { collapsible: true, collapseThreshold: 100, collapsedSize: 48 },
+      });
+
+      fireEvent.mouseDown(resizer);
+      dragTo(60);
+      fireEvent.mouseUp(document);
+
+      expect(sizes()).toEqual(['48px', '952px']);
+    });
+
+    it('never collapses a pane that is not collapsible', () => {
+      const { pane1, resizer, dragTo, sizes } = setupSplit({
+        beforeProps: { minWidth: 200, collapseThreshold: 100 },
+      });
+
+      fireEvent.mouseDown(resizer);
+      dragTo(20);
+      fireEvent.mouseUp(document);
+
+      expect(sizes()).toEqual(['200px', '800px']);
+      expect(pane1).not.toHaveAttribute('data-collapsed');
+    });
+
+    it('snaps above the threshold and collapses below it', () => {
+      const onSnap = jest.fn();
+      const { resizer, dragTo, sizes } = setupSplit({
+        splitProps: { snapPoints: [200], snapTolerance: 10 },
+        resizerProps: { onSnap },
+        beforeProps: { collapsible: true, collapseThreshold: 100 },
+      });
+
+      fireEvent.mouseDown(resizer);
+      dragTo(205);
+      expect(sizes()).toEqual(['200px', '800px']);
+      expect(onSnap).toHaveBeenLastCalledWith(200);
+
+      dragTo(50);
+      fireEvent.mouseUp(document);
+      expect(sizes()).toEqual(['0px', '1000px']);
+      expect(onSnap).toHaveBeenLastCalledWith(null);
+    });
+
+    it('collapses with the arrow keys, and a key that grows the pane opens it at its threshold', () => {
+      const onCollapseChange = jest.fn();
+      const { resizer, sizes } = setupSplit({
+        splitProps: { step: 64 },
+        beforeProps: { collapsible: true, minWidth: 200, onCollapseChange },
+      });
+
+      resizer.focus();
+      fireEvent.keyDown(resizer, { key: 'ArrowLeft', code: 'ArrowLeft' });
+      expect(sizes()).toEqual(['236px', '764px']);
+
+      fireEvent.keyDown(resizer, { key: 'ArrowLeft', code: 'ArrowLeft' });
+      expect(sizes()).toEqual(['0px', '1000px']);
+      expect(onCollapseChange).toHaveBeenLastCalledWith(true);
+
+      fireEvent.keyDown(resizer, { key: 'ArrowRight', code: 'ArrowRight' });
+      expect(sizes()).toEqual(['200px', '800px']);
+      expect(onCollapseChange).toHaveBeenLastCalledWith(false);
+    });
+
+    it('toggles with Enter, and expanding restores the size before the collapse', () => {
+      const onCollapseChange = jest.fn();
+      const onResizeEnd = jest.fn();
+      const { pane1, resizer, sizes } = setupSplit({
+        resizerProps: { onResizeEnd },
+        beforeProps: { collapsible: true, minWidth: 100, onCollapseChange },
+      });
+
+      resizer.focus();
+      fireEvent.keyDown(resizer, { key: 'Enter', code: 'Enter' });
+      expect(sizes()).toEqual(['0px', '1000px']);
+      expect(pane1).toHaveAttribute('data-collapsed');
+      expect(onResizeEnd).toHaveBeenLastCalledWith({
+        beforePane: { width: 0, height: 200 },
+        afterPane: { width: 1000, height: 200 },
+      });
+
+      fireEvent.keyDown(resizer, { key: 'Enter', code: 'Enter' });
+      expect(sizes()).toEqual(['300px', '700px']);
+      expect(pane1).not.toHaveAttribute('data-collapsed');
+      expect(onCollapseChange.mock.calls).toEqual([[true], [false]]);
+    });
+
+    it('does nothing on Enter when neither pane is collapsible', () => {
+      const onResizeEnd = jest.fn();
+      const { resizer, sizes } = setupSplit({ resizerProps: { onResizeEnd } });
+
+      resizer.focus();
+      fireEvent.keyDown(resizer, { key: 'Enter', code: 'Enter' });
+
+      expect(sizes()).toEqual(['300px', '700px']);
+      expect(onResizeEnd).not.toHaveBeenCalled();
+    });
+
+    it('toggles on a double-click with collapseOnDoubleClick instead of resetting', () => {
+      const onDoubleClick = jest.fn();
+      const { pane2, resizer, sizes } = setupSplit({
+        resizerProps: { onDoubleClick },
+        afterProps: { collapsible: true, collapseOnDoubleClick: true },
+      });
+
+      fireEvent.doubleClick(resizer);
+      expect(sizes()).toEqual(['1000px', '0px']);
+      expect(pane2).toHaveAttribute('data-collapsed');
+
+      fireEvent.doubleClick(resizer);
+      expect(sizes()).toEqual(['300px', '700px']);
+      expect(onDoubleClick).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the double-click reset without collapseOnDoubleClick, and the reset expands the pane', () => {
+      const onCollapseChange = jest.fn();
+      const { pane1, resizer, dragTo, sizes } = setupSplit({
+        beforeProps: { collapsible: true, collapseThreshold: 100, onCollapseChange },
+      });
+
+      fireEvent.mouseDown(resizer);
+      dragTo(50);
+      fireEvent.mouseUp(document);
+      expect(sizes()).toEqual(['0px', '1000px']);
+
+      fireEvent.doubleClick(resizer);
+      expect(sizes()).toEqual(['300px', '700px']);
+      expect(pane1).not.toHaveAttribute('data-collapsed');
+      expect(onCollapseChange).toHaveBeenLastCalledWith(false);
+    });
+
+    it('collapses and expands through the pane handlers', () => {
+      const paneRef = React.createRef<SplitPaneHandlers>();
+      const onCollapseChange = jest.fn();
+      const { pane1, sizes } = setupSplit({
+        beforeProps: { ref: paneRef, collapsible: true, onCollapseChange },
+      });
+
+      expect(paneRef.current!.isCollapsed!()).toBe(false);
+
+      act(() => paneRef.current!.collapse!());
+      expect(sizes()).toEqual(['0px', '1000px']);
+      expect(paneRef.current!.isCollapsed!()).toBe(true);
+      expect(pane1).toHaveAttribute('data-collapsed');
+
+      // Already collapsed: nothing changes
+      act(() => paneRef.current!.collapse!());
+      expect(onCollapseChange).toHaveBeenCalledTimes(1);
+
+      act(() => paneRef.current!.expand!());
+      expect(sizes()).toEqual(['300px', '700px']);
+      expect(paneRef.current!.isCollapsed!()).toBe(false);
+
+      act(() => paneRef.current!.toggleCollapse!());
+      expect(sizes()).toEqual(['0px', '1000px']);
+      expect(onCollapseChange.mock.calls).toEqual([[true], [false], [true]]);
+    });
+
+    it('lets the last pane collapse into the pane before it', () => {
+      const paneRef = React.createRef<SplitPaneHandlers>();
+      const { sizes } = setupSplit({ afterProps: { ref: paneRef, collapsible: true } });
+
+      act(() => paneRef.current!.collapse!());
+      expect(sizes()).toEqual(['1000px', '0px']);
+    });
+
+    it('ignores collapse() on a pane that is not collapsible', () => {
+      const paneRef = React.createRef<SplitPaneHandlers>();
+      const { sizes } = setupSplit({ beforeProps: { ref: paneRef } });
+
+      act(() => paneRef.current!.collapse!());
+      expect(sizes()).toEqual(['300px', '700px']);
+      expect(paneRef.current!.isCollapsed!()).toBe(false);
+    });
+
+    it('expands back to the size the pane had when the drag that collapsed it started', () => {
+      const paneRef = React.createRef<SplitPaneHandlers>();
+      const { resizer, dragTo, sizes } = setupSplit({
+        beforeProps: { ref: paneRef, collapsible: true, collapseThreshold: 100 },
+      });
+
+      fireEvent.mouseDown(resizer);
+      dragTo(150);
+      dragTo(20);
+      fireEvent.mouseUp(document);
+      expect(sizes()).toEqual(['0px', '1000px']);
+
+      act(() => paneRef.current!.expand!());
+      expect(sizes()).toEqual(['300px', '700px']);
+    });
+
+    it('expands only as far as the neighbour min allows', () => {
+      const paneRef = React.createRef<SplitPaneHandlers>();
+      const { sizes } = setupSplit({
+        beforeProps: { ref: paneRef, collapsible: true },
+        afterProps: { minWidth: 900 },
+      });
+
+      act(() => paneRef.current!.collapse!());
+      expect(sizes()).toEqual(['0px', '1000px']);
+
+      act(() => paneRef.current!.expand!());
+      expect(sizes()).toEqual(['100px', '900px']);
+    });
+
+    it('locks drag and Enter on a disabled resizer, while collapse() still works', () => {
+      const paneRef = React.createRef<SplitPaneHandlers>();
+      const { resizer, dragTo, sizes } = setupSplit({
+        resizerProps: { disabled: true },
+        beforeProps: { ref: paneRef, collapsible: true, collapseThreshold: 100 },
+      });
+
+      fireEvent.mouseDown(resizer);
+      dragTo(20);
+      fireEvent.mouseUp(document);
+      resizer.focus();
+      fireEvent.keyDown(resizer, { key: 'Enter', code: 'Enter' });
+      expect(sizes()).toEqual(['300px', '700px']);
+
+      act(() => paneRef.current!.collapse!());
+      expect(sizes()).toEqual(['0px', '1000px']);
+    });
+
+    it('hands a middle pane to the pane before it, or to the one after it when that is collapsed', () => {
+      const firstRef = React.createRef<SplitPaneHandlers>();
+      const middleRef = React.createRef<SplitPaneHandlers>();
+
+      render(
+        <Split>
+          <Split.Pane ref={firstRef} collapsible>
+            Pane 1
+          </Split.Pane>
+          <Split.Resizer />
+          <Split.Pane ref={middleRef} collapsible>
+            Pane 2
+          </Split.Pane>
+          <Split.Resizer />
+          <Split.Pane>Pane 3</Split.Pane>
+        </Split>
+      );
+
+      const panes = [firstRef, middleRef].map((ref) => ref.current!.splitPane!);
+      panes.push(panes[1].nextElementSibling!.nextElementSibling as HTMLDivElement);
+      panes.forEach((pane, index) => {
+        pane.style.width = '300px';
+        mockPaneRect(pane, 300 + index, 200);
+      });
+      const widths = () => panes.map((pane) => pane.style.width);
+
+      act(() => middleRef.current!.collapse!());
+      expect(widths()).toEqual(['600px', '0px', '300px']);
+
+      act(() => middleRef.current!.expand!());
+      expect(widths()).toEqual(['300px', '300px', '300px']);
+
+      act(() => firstRef.current!.collapse!());
+      act(() => middleRef.current!.collapse!());
+      expect(widths()).toEqual(['0px', '0px', '900px']);
     });
   });
 });

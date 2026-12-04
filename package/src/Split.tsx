@@ -111,6 +111,7 @@ export const Split = factory<SplitFactory>((_props) => {
     variant,
     gradient,
     hoverGradient,
+    disabled,
 
     classNames,
     style,
@@ -268,6 +269,7 @@ export const Split = factory<SplitFactory>((_props) => {
         cursorHorizontal,
         gradient,
         hoverGradient,
+        disabled,
         containerSize,
       }}
     >

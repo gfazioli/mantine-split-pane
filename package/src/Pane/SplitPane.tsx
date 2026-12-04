@@ -15,6 +15,12 @@ import { useResponsiveValue } from '../hooks/use-responsive-value';
 import { SplitResizerVariant } from '../Resizer/SplitResizer';
 import { useSplitContext } from '../Split.context';
 import type { ResponsiveValue } from '../types';
+import {
+  registerPaneInternals,
+  type SplitPaneCollapseAction,
+  type SplitPaneCollapseSettings,
+  type SplitPaneInternals,
+} from './pane-internals';
 import classes from './SplitPane.module.css';
 
 export type SplitPaneStylesNames = 'root';
@@ -63,6 +69,17 @@ export interface SplitPaneHandlers {
    * container resize).
    */
   notifyResizeEnd?: (size: SPLIT_PANE_SIZE) => void;
+  /**
+   * Collapses a `collapsible` pane, as Enter on an adjacent resizer does: the neighbour across the
+   * resizer before the pane takes the freed space (the one after it for the first pane)
+   */
+  collapse?: () => void;
+  /** Expands a collapsed pane back to the size it had before collapsing */
+  expand?: () => void;
+  /** Collapses an expanded pane, expands a collapsed one */
+  toggleCollapse?: () => void;
+  /** Returns `true` while the pane is collapsed */
+  isCollapsed?: () => boolean;
   /** Direct reference to the underlying pane DOM element */
   splitPane?: HTMLDivElement;
 }
@@ -105,6 +122,35 @@ export interface SplitPaneBaseProps {
 
   /** Event called to reset initial size */
   onResetInitialSize?: (e: React.MouseEvent<HTMLButtonElement>) => void;
+
+  /**
+   * Lets the pane collapse: when a resizer drags it below `collapseThreshold`, with Enter on an
+   * adjacent resizer, with a double-click when `collapseOnDoubleClick` is set, or through the
+   * `collapse()` handler. `false` by default
+   */
+  collapsible?: boolean;
+
+  /**
+   * Size below which a collapsible pane collapses while a resizer moves it, a number in pixels or a
+   * string with a CSS unit. Defaults to `minWidth` / `minHeight` along the split axis, or to
+   * `collapsedSize` when the pane has no minimum. Accepts a responsive breakpoint map.
+   */
+  collapseThreshold?: ResponsiveValue<number | string>;
+
+  /**
+   * Size of the collapsed pane, `0` by default; a larger value keeps a rail of the pane visible.
+   * Accepts a responsive breakpoint map.
+   */
+  collapsedSize?: ResponsiveValue<number | string>;
+
+  /**
+   * A double-click on an adjacent resizer collapses or expands this pane instead of resetting the
+   * panes to their initial sizes. Needs `collapsible`. `false` by default
+   */
+  collapseOnDoubleClick?: boolean;
+
+  /** Event called when the pane collapses (`true`) or expands again (`false`) */
+  onCollapseChange?: (collapsed: boolean) => void;
 }
 
 export interface SplitPaneProps
@@ -180,6 +226,11 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     onResizing,
     onResizeEnd,
     onResetInitialSize,
+    collapsible,
+    collapseThreshold: collapseThresholdProp,
+    collapsedSize: collapsedSizeProp,
+    collapseOnDoubleClick,
+    onCollapseChange,
     __splitRef,
 
     className,
@@ -199,6 +250,8 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
   const minHeight = useResponsiveValue<number | string>(minHeightProp);
   const maxWidth = useResponsiveValue<number | string>(maxWidthProp);
   const maxHeight = useResponsiveValue<number | string>(maxHeightProp);
+  const collapseThreshold = useResponsiveValue<number | string>(collapseThresholdProp);
+  const collapsedSize = useResponsiveValue<number | string>(collapsedSizeProp);
 
   const localRef = useRef<HTMLDivElement & SplitPaneHandlers>(null);
 
@@ -209,9 +262,50 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
   // Store the previous container size to detect changes
   const prevContainerSizeRef = useRef<{ width: number; height: number } | null>(null);
 
+  // The collapse state: a ref for the resizers, which read it in the middle of a drag, and state
+  // for the `data-collapsed` attribute
+  const [collapsed, setCollapsedState] = useState(false);
+  const collapsedRef = useRef(false);
+  const preCollapseSizeRef = useRef<number | undefined>(undefined);
+
+  const setCollapsed = (next: boolean, preCollapseSize?: number) => {
+    if (next && preCollapseSize !== undefined) {
+      preCollapseSizeRef.current = preCollapseSize;
+    }
+
+    if (next === collapsedRef.current) {
+      return;
+    }
+
+    collapsedRef.current = next;
+    setCollapsedState(next);
+    onCollapseChange?.(next);
+  };
+
+  const getCollapsedPx = (axis: 'width' | 'height') =>
+    Math.max(0, getSizeInPixel(collapsedSize, axis) ?? 0);
+
+  const getCollapse = (axis: 'width' | 'height'): SplitPaneCollapseSettings | undefined => {
+    if (!collapsible) {
+      return undefined;
+    }
+
+    const collapsedPx = getCollapsedPx(axis);
+    const minPx = getSizeInPixel(axis === 'width' ? minWidth : minHeight, axis);
+    const threshold = getSizeInPixel(collapseThreshold, axis) ?? minPx ?? collapsedPx;
+
+    return {
+      collapsed: collapsedRef.current,
+      threshold,
+      collapsedSize: collapsedPx,
+      onDoubleClick: !!collapseOnDoubleClick,
+      preCollapseSize: preCollapseSizeRef.current,
+    };
+  };
+
   // This render's handlers. They reach the handle only once React commits them (below), so a
   // render that is thrown away (a suspended transition) never feeds a resizer its props.
-  const handlers: SplitPaneHandlers = {
+  const handlers: SplitPaneHandlers & Pick<SplitPaneInternals, 'getCollapse' | 'setCollapsed'> = {
     resetInitialSize: (e: React.MouseEvent<HTMLButtonElement>) => resetInitialSize(e),
     getMinWidth: () => getSizeInPixel(minWidth, 'width'),
     getMinHeight: () => getSizeInPixel(minHeight, 'height'),
@@ -241,6 +335,8 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     // `resetInitialSize` just performed is not immediately undone.
     notifyResizing: (size: SPLIT_PANE_SIZE) => onResizing && onResizing(size),
     notifyResizeEnd: (size: SPLIT_PANE_SIZE) => onResizeEnd && onResizeEnd(size),
+    getCollapse,
+    setCollapsed,
   };
   const handlersRef = useRef(handlers);
   useIsomorphicEffect(() => {
@@ -250,23 +346,47 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
   // One handle object for the pane's lifetime, whatever ref receives it and however often that
   // ref changes: a callback ref that stores it in state (even an inline one) gets the same object
   // back and settles, as it would with a DOM node.
-  const [handle] = useState((): SplitPaneHandlers => ({
-    get splitPane() {
-      return localRef.current ?? undefined;
-    },
-    resetInitialSize: (e) => handlersRef.current.resetInitialSize?.(e),
-    getMinWidth: () => handlersRef.current.getMinWidth?.(),
-    getMinHeight: () => handlersRef.current.getMinHeight?.(),
-    getMaxWidth: () => handlersRef.current.getMaxWidth?.(),
-    getMaxHeight: () => handlersRef.current.getMaxHeight?.(),
-    getInitialWidth: () => handlersRef.current.getInitialWidth?.(),
-    getInitialHeight: () => handlersRef.current.getInitialHeight?.(),
-    onResizeStart: () => handlersRef.current.onResizeStart?.(),
-    onResizing: (size) => handlersRef.current.onResizing?.(size),
-    onResizeEnd: (size) => handlersRef.current.onResizeEnd?.(size),
-    notifyResizing: (size) => handlersRef.current.notifyResizing?.(size),
-    notifyResizeEnd: (size) => handlersRef.current.notifyResizeEnd?.(size),
-  }));
+  const [handle] = useState((): SplitPaneHandlers => {
+    const internals: SplitPaneInternals = {
+      getCollapse: (axis) => handlersRef.current.getCollapse(axis),
+      setCollapsed: (next, preCollapseSize) =>
+        handlersRef.current.setCollapsed(next, preCollapseSize),
+      resizers: {},
+    };
+
+    // Prefer the resizer before the pane, whose other side is the previous pane, as Mantine's
+    // Splitter does; the one after it when that cannot act (no resizer, or a collapsed neighbour)
+    const runCollapse = (action: SplitPaneCollapseAction) => {
+      if (!internals.resizers.before?.run('after', action)) {
+        internals.resizers.after?.run('before', action);
+      }
+    };
+
+    const paneHandle: SplitPaneHandlers = {
+      get splitPane() {
+        return localRef.current ?? undefined;
+      },
+      resetInitialSize: (e) => handlersRef.current.resetInitialSize?.(e),
+      getMinWidth: () => handlersRef.current.getMinWidth?.(),
+      getMinHeight: () => handlersRef.current.getMinHeight?.(),
+      getMaxWidth: () => handlersRef.current.getMaxWidth?.(),
+      getMaxHeight: () => handlersRef.current.getMaxHeight?.(),
+      getInitialWidth: () => handlersRef.current.getInitialWidth?.(),
+      getInitialHeight: () => handlersRef.current.getInitialHeight?.(),
+      onResizeStart: () => handlersRef.current.onResizeStart?.(),
+      onResizing: (size) => handlersRef.current.onResizing?.(size),
+      onResizeEnd: (size) => handlersRef.current.onResizeEnd?.(size),
+      notifyResizing: (size) => handlersRef.current.notifyResizing?.(size),
+      notifyResizeEnd: (size) => handlersRef.current.notifyResizeEnd?.(size),
+      collapse: () => runCollapse('collapse'),
+      expand: () => runCollapse('expand'),
+      toggleCollapse: () => runCollapse('toggle'),
+      isCollapsed: () => collapsedRef.current,
+    };
+
+    registerPaneInternals(paneHandle, internals);
+    return paneHandle;
+  });
 
   // Two receivers, attached separately: Split's ref changes when a sibling pane comes or goes,
   // and that must not detach and re-attach the consumer's.
@@ -366,6 +486,8 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     // Reset drag state when props change (user changed breakpoint or prop values)
     hasBeenDraggedRef.current = false;
     dragRatioRef.current = null;
+    // The pane is back at its initial size, so it is no longer collapsed
+    setCollapsed(false);
 
     const newWidth = getInitialVerticalSize();
     const newHeight = getInitialHorizontalSize();
@@ -411,6 +533,15 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
 
     // Don't recalculate for grow panes — they flex automatically
     if (grow) {
+      return;
+    }
+
+    // A collapsed pane keeps its collapsed size, recomputed for a percentage
+    if (collapsedRef.current) {
+      const axis = ctx.orientation === 'vertical' ? 'width' : 'height';
+      if (axis === 'width' ? widthChanged : heightChanged) {
+        localRef.current.style[axis] = `${getCollapsedPx(axis)}px`;
+      }
       return;
     }
 
@@ -485,6 +616,7 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     minHeight,
     maxWidth,
     maxHeight,
+    collapsedSize,
     getSizeInPixel,
   ]);
 
@@ -518,6 +650,7 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     // Clear drag state on reset
     hasBeenDraggedRef.current = false;
     dragRatioRef.current = null;
+    setCollapsed(false);
 
     if (ctx.orientation === 'vertical') {
       // Recalculate from current percentage if applicable
@@ -539,7 +672,12 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
   };
 
   return (
-    <Box ref={localRef} mod={{ orientation: ctx.orientation }} {...others} {...getStyles('root')}>
+    <Box
+      ref={localRef}
+      mod={{ orientation: ctx.orientation, collapsed }}
+      {...others}
+      {...getStyles('root')}
+    >
       {children}
     </Box>
   );
