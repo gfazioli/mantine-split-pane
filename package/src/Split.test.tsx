@@ -123,6 +123,60 @@ function setupSplit({
   return wireSplit(vertical);
 }
 
+/** Presses the resizer at its centre, where the tests' drags are measured from */
+function press(resizer: HTMLElement) {
+  const rect = resizer.getBoundingClientRect();
+  fireEvent.mouseDown(resizer, {
+    clientX: rect.left + rect.width / 2,
+    clientY: rect.top + rect.height / 2,
+  });
+}
+
+/**
+ * Replaces, for one test, the ResizeObserver that measures the `Split` container: `resize(width)`
+ * reports the container at that width, 200 high. Install it before rendering; `restore()` after.
+ */
+function mockContainerResize() {
+  const observers: ResizeObserverCallback[] = [];
+  const OriginalResizeObserver = window.ResizeObserver;
+  window.ResizeObserver = class {
+    constructor(callback: ResizeObserverCallback) {
+      observers.push(callback);
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  const raf = jest.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+    callback(0);
+    return 0;
+  });
+
+  return {
+    resize: (width: number) => {
+      const contentRect = {
+        x: 0,
+        y: 0,
+        width,
+        height: 200,
+        top: 0,
+        left: 0,
+        bottom: 200,
+        right: width,
+      };
+      act(() =>
+        observers.forEach((callback) =>
+          callback([{ contentRect } as ResizeObserverEntry], {} as ResizeObserver)
+        )
+      );
+    },
+    restore: () => {
+      window.ResizeObserver = OriginalResizeObserver;
+      raf.mockRestore();
+    },
+  };
+}
+
 /** Lays out the rendered split as 300 | 10 | 700 along the axis, 200 across it */
 function wireSplit(vertical: boolean) {
   const axis = vertical ? 'width' : 'height';
@@ -257,7 +311,7 @@ describe('Split', () => {
     const { pane1, pane2, resizer } = setupVerticalSplit({}, { onResizing, onResizeEnd });
 
     // Drag the resizer to move away from the initial pane widths
-    fireEvent.mouseDown(resizer);
+    press(resizer);
     fireEvent.mouseMove(document, { clientX: 500 });
     fireEvent.mouseUp(document);
 
@@ -354,7 +408,7 @@ describe('Split', () => {
       {}
     );
 
-    fireEvent.mouseDown(resizer);
+    press(resizer);
     fireEvent.mouseMove(document, { clientX: 405 });
     fireEvent.mouseUp(document);
 
@@ -368,7 +422,7 @@ describe('Split', () => {
       {}
     );
 
-    fireEvent.mouseDown(resizer);
+    press(resizer);
     fireEvent.mouseMove(document, { clientY: 405 });
     fireEvent.mouseUp(document);
 
@@ -730,7 +784,7 @@ describe('Split', () => {
           resizerProps: { disabled: true, onResizeStart, onResizing, onResizeEnd },
         });
 
-        fireEvent.mouseDown(resizer);
+        press(resizer);
         dragTo(500);
         fireEvent.mouseUp(document);
 
@@ -795,7 +849,7 @@ describe('Split', () => {
     it('ends a drag in progress when the resizer becomes disabled', () => {
       const { resizer, dragTo, sizes, setDisabled, onResizeEnd } = setupStatefulSplit();
 
-      fireEvent.mouseDown(resizer);
+      press(resizer);
       dragTo(250);
       expect(sizes()).toEqual(['250px', '750px']);
 
@@ -816,7 +870,7 @@ describe('Split', () => {
         resizerProps: { disabled: true, onSnap },
       });
 
-      fireEvent.mouseDown(resizer);
+      press(resizer);
       dragTo(402);
       fireEvent.mouseUp(document);
       resizer.focus();
@@ -849,7 +903,7 @@ describe('Split', () => {
         splitProps: { autoResizers: true, disabled: true },
       });
 
-      fireEvent.mouseDown(resizer);
+      press(resizer);
       dragTo(500);
       fireEvent.mouseUp(document);
 
@@ -863,7 +917,7 @@ describe('Split', () => {
         resizerProps: { disabled: false },
       });
 
-      fireEvent.mouseDown(resizer);
+      press(resizer);
       dragTo(500);
       fireEvent.mouseUp(document);
 
@@ -897,7 +951,7 @@ describe('Split', () => {
         beforeProps: { collapsible: true, collapseThreshold: 100, onCollapseChange },
       });
 
-      fireEvent.mouseDown(resizer);
+      press(resizer);
       dragTo(150);
       expect(sizes()).toEqual(['150px', '850px']);
       expect(onCollapseChange).not.toHaveBeenCalled();
@@ -926,7 +980,7 @@ describe('Split', () => {
         afterProps: { collapsible: true, collapseThreshold: 100, onCollapseChange },
       });
 
-      fireEvent.mouseDown(resizer);
+      press(resizer);
       dragTo(950);
       fireEvent.mouseUp(document);
 
@@ -941,7 +995,7 @@ describe('Split', () => {
         beforeProps: { collapsible: true, collapseThreshold: 100 },
       });
 
-      fireEvent.mouseDown(resizer);
+      press(resizer);
       dragTo(40);
       fireEvent.mouseUp(document);
 
@@ -954,7 +1008,7 @@ describe('Split', () => {
         beforeProps: { collapsible: true, minWidth: 200, collapseThreshold: 100 },
       });
 
-      fireEvent.mouseDown(resizer);
+      press(resizer);
       dragTo(150);
       expect(sizes()).toEqual(['200px', '800px']);
 
@@ -968,7 +1022,7 @@ describe('Split', () => {
         beforeProps: { collapsible: true, minWidth: 200, minHeight: 50 },
       });
 
-      fireEvent.mouseDown(resizer);
+      press(resizer);
       dragTo(190);
       fireEvent.mouseUp(document);
 
@@ -980,7 +1034,7 @@ describe('Split', () => {
         beforeProps: { collapsible: true, collapseThreshold: 100, collapsedSize: 48 },
       });
 
-      fireEvent.mouseDown(resizer);
+      press(resizer);
       dragTo(60);
       fireEvent.mouseUp(document);
 
@@ -992,7 +1046,7 @@ describe('Split', () => {
         beforeProps: { minWidth: 200, collapseThreshold: 100 },
       });
 
-      fireEvent.mouseDown(resizer);
+      press(resizer);
       dragTo(20);
       fireEvent.mouseUp(document);
 
@@ -1008,7 +1062,7 @@ describe('Split', () => {
         beforeProps: { collapsible: true, collapseThreshold: 100 },
       });
 
-      fireEvent.mouseDown(resizer);
+      press(resizer);
       dragTo(205);
       expect(sizes()).toEqual(['200px', '800px']);
       expect(onSnap).toHaveBeenLastCalledWith(200);
@@ -1078,7 +1132,7 @@ describe('Split', () => {
         beforeProps: { ref: paneRef, collapsible: true, onCollapseChange },
       });
 
-      fireEvent.mouseDown(resizer);
+      press(resizer);
       dragTo(8);
       fireEvent.mouseUp(document);
       expect(sizes()).toEqual(['0px', '1000px']);
@@ -1105,16 +1159,21 @@ describe('Split', () => {
       expect(sizes()).toEqual(['300px', '700px']);
     });
 
-    it('opens a collapsed pane when the orientation changes, as it resets the sizes', () => {
+    it('keeps a pane collapsed across an orientation change, on the new axis', () => {
       const { pane1, paneRef, setOrientation } = setupStatefulSplit();
 
       act(() => paneRef.current!.collapse!());
       expect(pane1.style.width).toBe('48px');
 
       setOrientation('horizontal');
+      expect(paneRef.current!.isCollapsed!()).toBe(true);
+      expect(pane1).toHaveAttribute('data-collapsed');
+      expect(pane1.style.height).toBe('48px');
+      expect(pane1.style.width).toBe('auto');
+
+      act(() => paneRef.current!.expand!());
       expect(paneRef.current!.isCollapsed!()).toBe(false);
-      expect(pane1).not.toHaveAttribute('data-collapsed');
-      expect(pane1.style.height).not.toBe('48px');
+      expect(pane1.style.height).toBe('200px');
     });
 
     it('follows a new collapsedSize while collapsed, the neighbour absorbing the change', () => {
@@ -1134,20 +1193,7 @@ describe('Split', () => {
     });
 
     it('recomputes the percentage rail of a collapsed grow pane when the container resizes', () => {
-      const observers: ResizeObserverCallback[] = [];
-      const OriginalResizeObserver = window.ResizeObserver;
-      window.ResizeObserver = class {
-        constructor(callback: ResizeObserverCallback) {
-          observers.push(callback);
-        }
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      } as unknown as typeof ResizeObserver;
-      const raf = jest.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-        callback(0);
-        return 0;
-      });
+      const container = mockContainerResize();
 
       try {
         const paneRef = React.createRef<SplitPaneHandlers>();
@@ -1168,21 +1214,7 @@ describe('Split', () => {
         );
         const resizeContainer = (width: number) => {
           containerWidth = width;
-          const contentRect = {
-            x: 0,
-            y: 0,
-            width,
-            height: 200,
-            top: 0,
-            left: 0,
-            bottom: 200,
-            right: width,
-          };
-          act(() =>
-            observers.forEach((callback) =>
-              callback([{ contentRect } as ResizeObserverEntry], {} as ResizeObserver)
-            )
-          );
+          container.resize(width);
         };
 
         resizeContainer(1000);
@@ -1192,9 +1224,142 @@ describe('Split', () => {
         resizeContainer(2000);
         expect(pane1.style.width).toBe('200px');
       } finally {
-        window.ResizeObserver = OriginalResizeObserver;
-        raf.mockRestore();
+        container.restore();
       }
+    });
+
+    it('keeps a pane the arrow keys opened at its size when the container resizes', () => {
+      const container = mockContainerResize();
+
+      try {
+        const { pane1, resizer, sizes } = setupSplit({
+          beforeProps: { collapsible: true, collapseThreshold: 100 },
+        });
+        container.resize(1000);
+
+        resizer.focus();
+        fireEvent.keyDown(resizer, { key: 'Enter', code: 'Enter' });
+        expect(sizes()).toEqual(['0px', '1000px']);
+
+        fireEvent.keyDown(resizer, { key: 'ArrowRight', code: 'ArrowRight' });
+        fireEvent.keyDown(resizer, { key: 'ArrowRight', code: 'ArrowRight', shiftKey: true });
+        expect(pane1).not.toHaveAttribute('data-collapsed');
+        const opened = pane1.style.width;
+        expect(opened).not.toBe('0px');
+
+        container.resize(2000);
+        expect(pane1.style.width).toBe(opened);
+      } finally {
+        container.restore();
+      }
+    });
+
+    it('stays collapsed when a stored layout writes the collapsed size back', () => {
+      const paneRef = React.createRef<SplitPaneHandlers>();
+      const onCollapseChange = jest.fn();
+
+      function StoredLayout() {
+        const [width, setWidth] = React.useState(300);
+
+        return (
+          <Split>
+            <Split.Pane
+              ref={paneRef}
+              initialWidth={width}
+              minWidth={160}
+              collapsible
+              onCollapseChange={onCollapseChange}
+              onResizeEnd={({ width: next }) => setWidth(next)}
+            >
+              Pane 1
+            </Split.Pane>
+            <Split.Resizer />
+            <Split.Pane grow>Pane 2</Split.Pane>
+          </Split>
+        );
+      }
+
+      render(<StoredLayout />);
+      const { pane1, resizer, dragTo, sizes } = wireSplit(true);
+
+      press(resizer);
+      dragTo(40);
+      fireEvent.mouseUp(document);
+      expect(pane1.style.width).toBe('0px');
+      expect(pane1).toHaveAttribute('data-collapsed');
+      expect(paneRef.current!.isCollapsed!()).toBe(true);
+      expect(onCollapseChange.mock.calls).toEqual([[true]]);
+
+      act(() => paneRef.current!.expand!());
+      expect(sizes()[0]).toBe('300px');
+      expect(onCollapseChange.mock.calls).toEqual([[true], [false]]);
+    });
+
+    it('stays collapsed when a breakpoint changes its initial size after a collapse on mount', () => {
+      const originalMatchMedia = window.matchMedia;
+      const paneRef = React.createRef<SplitPaneHandlers>();
+
+      function Parent() {
+        React.useEffect(() => {
+          paneRef.current!.collapse!();
+        }, []);
+
+        return (
+          <Split>
+            <Split.Pane ref={paneRef} initialWidth={{ base: 200, md: 300 }} collapsible>
+              Pane 1
+            </Split.Pane>
+            <Split.Resizer />
+            <Split.Pane grow>Pane 2</Split.Pane>
+          </Split>
+        );
+      }
+
+      window.matchMedia = ((query: string) => ({
+        matches: true,
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })) as typeof window.matchMedia;
+
+      try {
+        render(<Parent />);
+        expect(paneRef.current!.isCollapsed!()).toBe(true);
+        expect(paneRef.current!.splitPane!.style.width).toBe('0px');
+      } finally {
+        window.matchMedia = originalMatchMedia;
+      }
+    });
+
+    it('takes a drag from where the resizer was pressed, not from its centre', () => {
+      const onCollapseChange = jest.fn();
+      const { resizer, sizes } = setupSplit({
+        beforeProps: { collapsible: true, minWidth: 300, onCollapseChange },
+      });
+
+      // The left edge of the 10px resizer, then one pixel to the right
+      fireEvent.mouseDown(resizer, { clientX: 300 });
+      fireEvent.mouseMove(document, { clientX: 301 });
+      fireEvent.mouseUp(document);
+
+      expect(sizes()).toEqual(['301px', '699px']);
+      expect(onCollapseChange).not.toHaveBeenCalled();
+    });
+
+    it('toggles once while Enter is held', () => {
+      const onCollapseChange = jest.fn();
+      const { resizer } = setupSplit({ beforeProps: { collapsible: true, onCollapseChange } });
+
+      resizer.focus();
+      fireEvent.keyDown(resizer, { key: 'Enter', code: 'Enter' });
+      fireEvent.keyDown(resizer, { key: 'Enter', code: 'Enter', repeat: true });
+      fireEvent.keyDown(resizer, { key: 'Enter', code: 'Enter', repeat: true });
+
+      expect(onCollapseChange.mock.calls).toEqual([[true]]);
     });
 
     it('toggles with Enter, and expanding restores the size before the collapse', () => {
@@ -1253,7 +1418,7 @@ describe('Split', () => {
         beforeProps: { collapsible: true, collapseThreshold: 100, onCollapseChange },
       });
 
-      fireEvent.mouseDown(resizer);
+      press(resizer);
       dragTo(50);
       fireEvent.mouseUp(document);
       expect(sizes()).toEqual(['0px', '1000px']);
@@ -1314,7 +1479,7 @@ describe('Split', () => {
         beforeProps: { ref: paneRef, collapsible: true, collapseThreshold: 100 },
       });
 
-      fireEvent.mouseDown(resizer);
+      press(resizer);
       dragTo(150);
       dragTo(20);
       fireEvent.mouseUp(document);
@@ -1345,7 +1510,7 @@ describe('Split', () => {
         beforeProps: { ref: paneRef, collapsible: true, collapseThreshold: 100 },
       });
 
-      fireEvent.mouseDown(resizer);
+      press(resizer);
       dragTo(20);
       fireEvent.mouseUp(document);
       resizer.focus();

@@ -488,6 +488,9 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
 
   // The sizes the panes had when the drag started: a pane the drag collapses expands back to it
   const dragStartSizesRef = useRef<{ before: number; after: number } | null>(null);
+  // Where the pointer took hold of the resizer, from its centre: a drag is measured from that
+  // point, so a press off the centre neither jumps the panes nor collapses a pane at its threshold
+  const grabOffsetRef = useRef(0);
 
   // Ends the drag in progress, `null` when there is none: a resizer disabled mid-drag ends it
   const endDragRef = useRef<(() => void) | null>(null);
@@ -794,6 +797,9 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
     dragStartSizesRef.current = panes
       ? { before: getSize(panes.beforePane), after: getSize(panes.afterPane) }
       : null;
+    const point = 'touches' in event ? event.touches[0] : event;
+    const grabOffset = point ? getPointerOffset(point) : 0;
+    grabOffsetRef.current = Number.isFinite(grabOffset) ? grabOffset : 0;
 
     document.body.style.userSelect = 'none';
     document.body.style.webkitUserSelect = 'none';
@@ -818,9 +824,21 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
       (orientation === 'vertical' ? cursorVertical : cursorHorizontal) ?? '';
   };
 
+  /** The pointer's distance from the resizer's centre along the split axis */
+  const getPointerOffset = (point: { clientX: number; clientY: number }) => {
+    const computedStyle = window.getComputedStyle(containerRef.current!);
+    const rect = containerRef.current!.getBoundingClientRect();
+
+    if (orientation === 'vertical') {
+      return point.clientX - rect.left - parseFloat(computedStyle.getPropertyValue('width')) / 2;
+    }
+
+    return point.clientY - rect.top - parseFloat(computedStyle.getPropertyValue('height')) / 2;
+  };
+
   /**
    * Processes pointer movement during a resize, computing the delta from the
-   * resizer center and delegating to `processSize`.
+   * point where the resizer was taken hold of and delegating to `processSize`.
    * Exits gracefully if adjacent pane refs are unavailable.
    *
    * @param event - The native mousemove or touchmove event
@@ -833,19 +851,8 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
     event.preventDefault();
     event.stopPropagation();
 
-    const computedStyle = window.getComputedStyle(containerRef.current!);
-    const rect = containerRef.current!.getBoundingClientRect();
     const point = 'clientX' in event ? event : event.touches[0];
-
-    if (orientation === 'vertical') {
-      const size = parseFloat(computedStyle.getPropertyValue('width'));
-      return processSize(point.clientX - rect.left - size / 2, 'pointer');
-    }
-
-    if (orientation === 'horizontal') {
-      const size = parseFloat(computedStyle.getPropertyValue('height'));
-      return processSize(point.clientY - rect.top - size / 2, 'pointer');
-    }
+    return processSize(getPointerOffset(point) - grabOffsetRef.current, 'pointer');
   };
 
   /**
@@ -934,6 +941,11 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
     }
 
     if (event.key === 'Enter') {
+      // A held key toggles once, not on every auto-repeat
+      if (event.repeat) {
+        return;
+      }
+
       const side = pickToggleSide('enter');
 
       if (side) {

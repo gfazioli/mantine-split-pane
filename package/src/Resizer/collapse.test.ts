@@ -167,6 +167,21 @@ describe('getKeyboardDelta from the minimum', () => {
   });
 });
 
+describe('resolveCollapse, only while shrinking', () => {
+  it('leaves an open pane below its threshold alone on a move that grows it', () => {
+    const below = pane({ threshold: 200 });
+    expect(
+      resolveCollapse({ beforeSize: 100, afterSize: 900, delta: 1, before: below })
+    ).toBeNull();
+    expect(
+      resolveCollapse({ beforeSize: 900, afterSize: 100, delta: -1, after: below })
+    ).toBeNull();
+    expect(
+      resolveCollapse({ beforeSize: 100, afterSize: 900, delta: -1, before: below })?.side
+    ).toBe('before');
+  });
+});
+
 describe('endsCollapsed', () => {
   it('counts a collapsible pane at its collapsed size as collapsed', () => {
     expect(endsCollapsed(pane({ collapsed: true }), 0)).toBe(true);
