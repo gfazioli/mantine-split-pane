@@ -4,7 +4,7 @@ import {
   getKeyboardDelta,
   pickCollapseSide,
   resolveCollapse,
-  staysCollapsed,
+  endsCollapsed,
   type PaneCollapse,
 } from './collapse';
 
@@ -167,13 +167,13 @@ describe('getKeyboardDelta from the minimum', () => {
   });
 });
 
-describe('staysCollapsed', () => {
-  it('holds a collapsed pane that has not grown past its collapsed size', () => {
-    expect(staysCollapsed(pane({ collapsed: true }), 0)).toBe(true);
-    expect(staysCollapsed(pane({ collapsed: true, collapsedSize: 48 }), 48)).toBe(true);
-    expect(staysCollapsed(pane({ collapsed: true }), 8)).toBe(false);
-    expect(staysCollapsed(pane(), 0)).toBe(false);
-    expect(staysCollapsed(undefined, 0)).toBe(false);
+describe('endsCollapsed', () => {
+  it('counts a collapsible pane at its collapsed size as collapsed', () => {
+    expect(endsCollapsed(pane({ collapsed: true }), 0)).toBe(true);
+    expect(endsCollapsed(pane(), 0)).toBe(true);
+    expect(endsCollapsed(pane({ collapsedSize: 48 }), 48)).toBe(true);
+    expect(endsCollapsed(pane({ collapsed: true }), 8)).toBe(false);
+    expect(endsCollapsed(undefined, 0)).toBe(false);
   });
 });
 

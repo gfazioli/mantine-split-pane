@@ -123,11 +123,12 @@ export function getKeyboardDelta({
 }
 
 /**
- * A collapsed pane that a move did not collapse again stays collapsed while it has not grown past
- * its collapsed size: a snap point or a limit can hold it there after a key asked it to open.
+ * A collapsible pane that a move leaves at its collapsed size is collapsed, even when a snap point
+ * or a limit put it there rather than its threshold (a snap point at 0, a key that asked a
+ * collapsed pane to open and was snapped back).
  */
-export function staysCollapsed(pane: PaneCollapse | undefined, size: number) {
-  return !!pane?.collapsed && size <= pane.collapsedSize;
+export function endsCollapsed(pane: PaneCollapse | undefined, size: number) {
+  return !!pane && size <= pane.collapsedSize;
 }
 
 export interface CollapseCandidate {

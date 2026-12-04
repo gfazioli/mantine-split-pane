@@ -164,17 +164,20 @@ function setupStatefulSplit() {
   const setters = {
     setCollapsedSize: (_value: number) => {},
     setDisabled: (_value: boolean) => {},
+    setOrientation: (_value: 'vertical' | 'horizontal') => {},
   };
 
   // Re-renders from its own state: the rerender of the test helper remounts the tree
   function Harness() {
     const [collapsedSize, setCollapsedSize] = React.useState(48);
     const [disabled, setDisabled] = React.useState(false);
+    const [orientation, setOrientation] = React.useState<'vertical' | 'horizontal'>('vertical');
     setters.setCollapsedSize = setCollapsedSize;
     setters.setDisabled = setDisabled;
+    setters.setOrientation = setOrientation;
 
     return (
-      <Split>
+      <Split orientation={orientation}>
         <Split.Pane
           ref={paneRef}
           initialWidth={300}
@@ -198,6 +201,7 @@ function setupStatefulSplit() {
     onResizeEnd,
     setCollapsedSize: (value: number) => act(() => setters.setCollapsedSize(value)),
     setDisabled: (value: boolean) => act(() => setters.setDisabled(value)),
+    setOrientation: (value: 'vertical' | 'horizontal') => act(() => setters.setOrientation(value)),
   };
 }
 
@@ -1066,6 +1070,24 @@ describe('Split', () => {
       expect(sizes()).toEqual(['1000px', '0px']);
     });
 
+    it('collapses a pane that a snap point closes during a drag', () => {
+      const paneRef = React.createRef<SplitPaneHandlers>();
+      const onCollapseChange = jest.fn();
+      const { resizer, dragTo, sizes } = setupSplit({
+        splitProps: { snapPoints: [0], snapTolerance: 10 },
+        beforeProps: { ref: paneRef, collapsible: true, onCollapseChange },
+      });
+
+      fireEvent.mouseDown(resizer);
+      dragTo(8);
+      fireEvent.mouseUp(document);
+      expect(sizes()).toEqual(['0px', '1000px']);
+      expect(onCollapseChange).toHaveBeenLastCalledWith(true);
+
+      act(() => paneRef.current!.expand!());
+      expect(sizes()).toEqual(['300px', '700px']);
+    });
+
     it('keeps a pane collapsed when a snap point holds it closed', () => {
       const paneRef = React.createRef<SplitPaneHandlers>();
       const { resizer, sizes } = setupSplit({
@@ -1081,6 +1103,18 @@ describe('Split', () => {
 
       act(() => paneRef.current!.expand!());
       expect(sizes()).toEqual(['300px', '700px']);
+    });
+
+    it('opens a collapsed pane when the orientation changes, as it resets the sizes', () => {
+      const { pane1, paneRef, setOrientation } = setupStatefulSplit();
+
+      act(() => paneRef.current!.collapse!());
+      expect(pane1.style.width).toBe('48px');
+
+      setOrientation('horizontal');
+      expect(paneRef.current!.isCollapsed!()).toBe(false);
+      expect(pane1).not.toHaveAttribute('data-collapsed');
+      expect(pane1.style.height).not.toBe('48px');
     });
 
     it('follows a new collapsedSize while collapsed', () => {
@@ -1287,6 +1321,41 @@ describe('Split', () => {
       act(() => firstRef.current!.collapse!());
       act(() => middleRef.current!.collapse!());
       expect(widths()).toEqual(['0px', '0px', '900px']);
+    });
+
+    it('expands a middle pane from the open pane, leaving a collapsed rail alone', () => {
+      const firstRef = React.createRef<SplitPaneHandlers>();
+      const middleRef = React.createRef<SplitPaneHandlers>();
+
+      render(
+        <Split>
+          <Split.Pane ref={firstRef} collapsible collapsedSize={48}>
+            Pane 1
+          </Split.Pane>
+          <Split.Resizer />
+          <Split.Pane ref={middleRef} collapsible collapsedSize={48}>
+            Pane 2
+          </Split.Pane>
+          <Split.Resizer />
+          <Split.Pane>Pane 3</Split.Pane>
+        </Split>
+      );
+
+      const panes = [firstRef, middleRef].map((ref) => ref.current!.splitPane!);
+      panes.push(panes[1].nextElementSibling!.nextElementSibling as HTMLDivElement);
+      panes.forEach((pane, index) => {
+        pane.style.width = '300px';
+        mockPaneRect(pane, 300 + index, 200);
+      });
+      const widths = () => panes.map((pane) => pane.style.width);
+
+      act(() => firstRef.current!.collapse!());
+      act(() => middleRef.current!.collapse!());
+      expect(widths()).toEqual(['48px', '48px', '804px']);
+
+      act(() => middleRef.current!.expand!());
+      expect(widths()).toEqual(['48px', '552px', '300px']);
+      expect(firstRef.current!.isCollapsed!()).toBe(true);
     });
   });
 });
