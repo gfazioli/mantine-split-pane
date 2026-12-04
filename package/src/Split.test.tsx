@@ -1117,14 +1117,84 @@ describe('Split', () => {
       expect(pane1.style.height).not.toBe('48px');
     });
 
-    it('follows a new collapsedSize while collapsed', () => {
+    it('follows a new collapsedSize while collapsed, the neighbour absorbing the change', () => {
       const { paneRef, sizes, setCollapsedSize } = setupStatefulSplit();
 
       act(() => paneRef.current!.collapse!());
       expect(sizes()).toEqual(['48px', '952px']);
 
       setCollapsedSize(64);
-      expect(sizes()[0]).toBe('64px');
+      expect(sizes()).toEqual(['64px', '936px']);
+
+      setCollapsedSize(32);
+      expect(sizes()).toEqual(['32px', '968px']);
+
+      act(() => paneRef.current!.expand!());
+      expect(sizes()).toEqual(['300px', '700px']);
+    });
+
+    it('recomputes the percentage rail of a collapsed grow pane when the container resizes', () => {
+      const observers: ResizeObserverCallback[] = [];
+      const OriginalResizeObserver = window.ResizeObserver;
+      window.ResizeObserver = class {
+        constructor(callback: ResizeObserverCallback) {
+          observers.push(callback);
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      } as unknown as typeof ResizeObserver;
+      const raf = jest.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+        callback(0);
+        return 0;
+      });
+
+      try {
+        const paneRef = React.createRef<SplitPaneHandlers>();
+        render(
+          <Split>
+            <Split.Pane ref={paneRef} grow collapsible collapsedSize="10%">
+              Pane 1
+            </Split.Pane>
+            <Split.Resizer />
+            <Split.Pane grow>Pane 2</Split.Pane>
+          </Split>
+        );
+
+        const { pane1 } = wireSplit(true);
+        let containerWidth = 1000;
+        mockPaneRect(pane1.parentElement as HTMLElement, 0, 200).mockImplementation(
+          () => ({ width: containerWidth, height: 200 }) as DOMRect
+        );
+        const resizeContainer = (width: number) => {
+          containerWidth = width;
+          const contentRect = {
+            x: 0,
+            y: 0,
+            width,
+            height: 200,
+            top: 0,
+            left: 0,
+            bottom: 200,
+            right: width,
+          };
+          act(() =>
+            observers.forEach((callback) =>
+              callback([{ contentRect } as ResizeObserverEntry], {} as ResizeObserver)
+            )
+          );
+        };
+
+        resizeContainer(1000);
+        act(() => paneRef.current!.collapse!());
+        expect(pane1.style.width).toBe('100px');
+
+        resizeContainer(2000);
+        expect(pane1.style.width).toBe('200px');
+      } finally {
+        window.ResizeObserver = OriginalResizeObserver;
+        raf.mockRestore();
+      }
     });
 
     it('toggles with Enter, and expanding restores the size before the collapse', () => {
