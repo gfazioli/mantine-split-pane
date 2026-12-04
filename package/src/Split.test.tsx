@@ -1352,6 +1352,25 @@ describe('Split', () => {
       expect(onCollapseChange).not.toHaveBeenCalled();
     });
 
+    it('leaves the snap zone when Enter collapses the pane', () => {
+      const onSnap = jest.fn();
+      const { resizer, dragTo } = setupSplit({
+        splitProps: { snapPoints: [400], snapTolerance: 10 },
+        resizerProps: { onSnap },
+        beforeProps: { collapsible: true },
+      });
+
+      press(resizer);
+      dragTo(395);
+      fireEvent.mouseUp(document);
+      expect(resizer).toHaveAttribute('data-snapping');
+
+      resizer.focus();
+      fireEvent.keyDown(resizer, { key: 'Enter', code: 'Enter' });
+      expect(resizer).not.toHaveAttribute('data-snapping');
+      expect(onSnap.mock.calls).toEqual([[400], [null]]);
+    });
+
     it('toggles once while Enter is held', () => {
       const onCollapseChange = jest.fn();
       const { resizer } = setupSplit({ beforeProps: { collapsible: true, onCollapseChange } });
