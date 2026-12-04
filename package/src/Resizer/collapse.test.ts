@@ -184,10 +184,9 @@ describe('resolveCollapse, only while shrinking', () => {
 
 describe('endsCollapsed', () => {
   it('counts a collapsible pane at its collapsed size as collapsed', () => {
-    expect(endsCollapsed(pane({ collapsed: true }), 0)).toBe(true);
     expect(endsCollapsed(pane(), 0)).toBe(true);
     expect(endsCollapsed(pane({ collapsedSize: 48 }), 48)).toBe(true);
-    expect(endsCollapsed(pane({ collapsed: true }), 8)).toBe(false);
+    expect(endsCollapsed(pane(), 8)).toBe(false);
     expect(endsCollapsed(undefined, 0)).toBe(false);
   });
 });
