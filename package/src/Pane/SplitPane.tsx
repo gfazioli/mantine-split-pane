@@ -16,6 +16,7 @@ import { SplitResizerVariant } from '../Resizer/SplitResizer';
 import { useSplitContext } from '../Split.context';
 import type { ResponsiveValue } from '../types';
 import {
+  getPaneInternals,
   registerPaneInternals,
   type SplitPaneCollapseAction,
   type SplitPaneCollapseSettings,
@@ -501,17 +502,24 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     }
   }, [getInitialVerticalSize, getInitialHorizontalSize]);
 
-  // A collapsed pane follows its collapsedSize when that changes (a new value, a breakpoint). It
-  // reads the ref, not this render's state: an orientation change expands the pane in the effect
-  // above, in this same commit.
-  useEffect(() => {
+  // A collapsed pane follows its collapsedSize when that changes (a new value, a breakpoint), and
+  // the neighbour that took its space absorbs the difference, through the resizer `collapse()`
+  // picks. A layout effect, so it runs before the resizers' passive relinking drops their links,
+  // and before paint. On an orientation change the reset effect above, passive, runs after it and
+  // expands the pane.
+  useIsomorphicEffect(() => {
     if (!collapsedRef.current || !localRef.current) {
       return;
     }
 
     const axis = ctx.orientation === 'vertical' ? 'width' : 'height';
     const size = `${getCollapsedPx(axis)}px`;
-    if (localRef.current.style[axis] !== size) {
+    if (localRef.current.style[axis] === size) {
+      return;
+    }
+
+    const resizers = getPaneInternals(handle)?.resizers;
+    if (!resizers?.before?.run('after', 'rail') && !resizers?.after?.run('before', 'rail')) {
       localRef.current.style[axis] = size;
     }
   }, [collapsed, collapsedSize, ctx.orientation]);
@@ -546,17 +554,18 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
 
     prevContainerSizeRef.current = { width: containerWidth, height: containerHeight };
 
-    // Don't recalculate for grow panes — they flex automatically
-    if (grow) {
-      return;
-    }
-
-    // A collapsed pane keeps its collapsed size, recomputed for a percentage
+    // A collapsed pane keeps its collapsed size, recomputed for a percentage; a grow one too, as
+    // it is out of the flex layout while collapsed
     if (collapsedRef.current) {
       const axis = ctx.orientation === 'vertical' ? 'width' : 'height';
       if (axis === 'width' ? widthChanged : heightChanged) {
         localRef.current.style[axis] = `${getCollapsedPx(axis)}px`;
       }
+      return;
+    }
+
+    // Don't recalculate for grow panes — they flex automatically
+    if (grow) {
       return;
     }
 

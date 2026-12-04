@@ -5,13 +5,16 @@ import type { SplitPaneHandlers } from './SplitPane';
 
 export type SplitPaneCollapseAction = 'collapse' | 'expand' | 'toggle';
 
+/** A collapse action, or `'rail'`: move a collapsed pane to its current collapsed size */
+export type SplitResizerAction = SplitPaneCollapseAction | 'rail';
+
 /**
  * What a resizer offers the panes on its two sides
  * @access private
  */
 export interface SplitResizerLink {
-  /** Collapses, expands or toggles the pane on `side` of the resizer; `false` when nothing changed */
-  run: (side: 'before' | 'after', action: SplitPaneCollapseAction) => boolean;
+  /** Acts on the pane on `side` of the resizer, the other pane taking the difference; `false` when nothing changed */
+  run: (side: 'before' | 'after', action: SplitResizerAction) => boolean;
 }
 
 /** A collapsible pane's settings, resolved to pixels along one axis */

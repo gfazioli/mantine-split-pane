@@ -26,7 +26,7 @@ import { useResponsiveValue } from '../hooks/use-responsive-value';
 import { useSplitResizerOrientation } from '../hooks/use-split-resizer-orientation';
 import {
   getPaneInternals,
-  type SplitPaneCollapseAction,
+  type SplitResizerAction,
   type SplitResizerLink,
 } from '../Pane/pane-internals';
 import type { SPLIT_PANE_SIZE, SplitPaneHandlers } from '../Pane/SplitPane';
@@ -659,12 +659,13 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
   /**
    * Collapses, expands or toggles the pane on `side` of the resizer. A collapse hands the pane's
    * space to the other pane; an expansion takes back the size the pane had before collapsing (at
-   * least its threshold and min), as far as the other pane's min allows.
+   * least its threshold and min), as far as the other pane's min allows. A `'rail'` moves a collapsed
+   * pane to a new collapsed size, so the two panes keep their total.
    *
-   * @returns `false` when nothing changed: the pane is not collapsible, already in that state, the
-   * other pane is collapsed, or it has no room to give
+   * @returns `false` when nothing changed: the pane is not collapsible, already in that state (not
+   * collapsed, for a rail), the other pane is collapsed, or it has no room to give
    */
-  const runCollapse = (side: 'before' | 'after', action: SplitPaneCollapseAction): boolean => {
+  const runCollapse = (side: 'before' | 'after', action: SplitResizerAction): boolean => {
     const panes = getPanes();
     if (!panes) {
       return false;
@@ -680,10 +681,11 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
       return false;
     }
 
-    const collapse = action === 'toggle' ? !settings.collapsed : action === 'collapse';
+    const rail = action === 'rail';
+    const collapse = rail || (action === 'toggle' ? !settings.collapsed : action === 'collapse');
     // A collapsed neighbour neither takes the space nor gives its rail away: the pane's other
     // resizer gets the turn
-    if (collapse === settings.collapsed || other.isCollapsed?.()) {
+    if ((rail ? !settings.collapsed : collapse === settings.collapsed) || other.isCollapsed?.()) {
       return false;
     }
 
@@ -712,8 +714,10 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
     targetPane.style[axis] = `${nextTargetSize}px`;
     otherPane.style[axis] = `${targetSize + otherSize - nextTargetSize}px`;
 
-    syncCollapsed(target, collapse, targetSize, settings.collapsedSize);
-    reportSizes(true);
+    if (!rail) {
+      syncCollapsed(target, collapse, targetSize, settings.collapsedSize);
+      reportSizes(true);
+    }
 
     return true;
   };
