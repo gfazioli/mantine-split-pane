@@ -86,7 +86,7 @@ export const Cap = ({ title, note }) => (
       <Table.Td ta="center"><Yes /></Table.Td>
     </Table.Tr>
     <Table.Tr>
-      <Table.Td><Cap title="Keyboard resizing" note="Both: arrows with step and shiftStep — core also supports Home / End and Enter to collapse; Split adds Escape to cancel" /></Table.Td>
+      <Table.Td><Cap title="Keyboard resizing" note="Both: arrows with step and shiftStep, and Enter to collapse or expand a collapsible pane — core also supports Home / End; in Split, Escape leaves the resizer" /></Table.Td>
       <Table.Td ta="center"><Yes /></Table.Td>
       <Table.Td ta="center"><Yes /></Table.Td>
     </Table.Tr>
@@ -96,7 +96,7 @@ export const Cap = ({ title, note }) => (
       <Table.Td ta="center"><Yes /></Table.Td>
     </Table.Tr>
     <Table.Tr>
-      <Table.Td><Cap title="Imperative API via ref" note="Split: per-pane handlers (reset, size getters) — core: whole-splitter splitterRef (sizes, collapse, expand)" /></Table.Td>
+      <Table.Td><Cap title="Imperative API via ref" note="Split: per-pane handlers (reset, size getters, collapse, expand) — core: whole-splitter splitterRef (sizes, collapse, expand)" /></Table.Td>
       <Table.Td ta="center"><Yes /></Table.Td>
       <Table.Td ta="center"><Yes /></Table.Td>
     </Table.Tr>
@@ -106,13 +106,13 @@ export const Cap = ({ title, note }) => (
       <Table.Td ta="center"><Yes /></Table.Td>
     </Table.Tr>
     <Table.Tr>
-      <Table.Td><Cap title="Collapsible panes" note="collapsible, collapseThreshold, onCollapseChange, imperative collapse and expand" /></Table.Td>
-      <Table.Td ta="center"><No /></Table.Td>
+      <Table.Td><Cap title="Collapsible panes" note="Both: collapsible, collapseThreshold (the minimum by default), an event on every collapse and expansion, Enter, and collapse / expand / toggle through a ref — Split: per pane, with collapsedSize for a rail that stays visible and an opt-in collapseOnDoubleClick — core: onCollapseChange(index, collapsed) and splitterRef on the whole splitter" /></Table.Td>
+      <Table.Td ta="center"><Yes /></Table.Td>
       <Table.Td ta="center"><Yes /></Table.Td>
     </Table.Tr>
     <Table.Tr>
-      <Table.Td><Cap title="Disabled handles" note="Since 9.8.2, a disabled handle ignores dragging, keyboard resizing and double-click reset: getHandleProps(index) returns disabled: true on Splitter, use-splitter takes getHandleProps({ index, disabled: true })" /></Table.Td>
-      <Table.Td ta="center"><No /></Table.Td>
+      <Table.Td><Cap title="Disabled handles" note="Both ignore dragging, keyboard resizing and the double-click reset, leave the tab order and set aria-disabled and data-disabled — Split: disabled on Split.Resizer, on Split to lock every resizer, or in Split.Dynamic's resizerProps — core: getHandleProps(index) returns disabled: true since 9.8.2" /></Table.Td>
+      <Table.Td ta="center"><Yes /></Table.Td>
       <Table.Td ta="center"><Yes /></Table.Td>
     </Table.Tr>
     <Table.Tr>
@@ -143,7 +143,7 @@ export const Cap = ({ title, note }) => (
   </Table.Tbody>
 </Table>
 
-**When to use which.** Reach for the core `Splitter` when you need a simple proportional layout with first-party support — especially if collapsible panes, controlled sizes, space redistribution, disabled handles or a headless hook matter to you. Reach for `Split` when the resizer look and feel is part of your design (variants, gradients, knobs, custom content), when you need snap points or responsive breakpoint-driven layouts, or when panes are generated dynamically from configuration.
+**When to use which.** Reach for the core `Splitter` when you need a simple proportional layout with first-party support — especially if controlled sizes, space redistribution or a headless hook matter to you. Reach for `Split` when the resizer look and feel is part of your design (variants, gradients, knobs, custom content), when you need snap points or responsive breakpoint-driven layouts, or when panes are generated dynamically from configuration.
 
 ## Usage
 
@@ -350,6 +350,16 @@ import { IconGripVertical } from '@tabler/icons-react';
 
 <Demo data={demos.resizerContent} />
 
+### Disabled resizer
+
+Set `disabled` to lock a divider that must stay put, such as the edge of a fixed toolbar or of a locked inspector. A disabled resizer ignores the pointer, touch and the keyboard, skips the double-click reset, snap points and collapsing, and fires none of `onResizeStart`, `onResizing`, `onResizeEnd` and `onSnap`. The `collapse()` and `expand()` of an adjacent [collapsible pane](#collapsible-panes) still work, so code can fold a pane whose divider the user cannot move. Your own `onDoubleClick` still runs, as the handler you pass to a disabled handle of Mantine's `Splitter` does.
+
+The resizer leaves the tab order (`tabIndex={-1}`) but stays in the DOM with `aria-disabled="true"`, as the core `Splitter` does, and it carries `data-disabled` for styling. It shows the default cursor, and hovering it reveals neither the hover color nor the knob.
+
+`disabled` cascades like the other resizer props: set it on `Split` to lock every resizer, `autoResizers` included, override it on a single `Split.Resizer`, or put it in the `resizerProps` of a `Split.Dynamic` pane.
+
+<Demo data={demos.disabled} />
+
 ## Split.Pane component
 
 The `Split.Pane` component is a child component of `Split` and allows setting some props for panel management. It is the container which will be resized by the `Split.Resizer` component. It's very important because you can set the initial size of the pane, the minimum and maximum size of the pane, and the `grow` property.
@@ -433,13 +443,38 @@ export interface SplitPaneProps {
 
 ### Imperative handle
 
-A `ref` on `Split.Pane` receives the pane's `SplitPaneHandlers`, one object for the pane's lifetime (not the DOM element): `resetInitialSize(event)` puts the pane back to its `initialWidth` / `initialHeight`, as a double-click on the resizer does; `getMinWidth`, `getMaxWidth`, `getInitialWidth` and their height twins return the pane's resolved limits; and `splitPane` is the pane's DOM element. Object refs and callback refs both work, with explicit resizers and with `autoResizers`.
+A `ref` on `Split.Pane` receives the pane's `SplitPaneHandlers`, one object for the pane's lifetime (not the DOM element): `resetInitialSize(event)` puts the pane back to its `initialWidth` / `initialHeight`, as a double-click on the resizer does; `getMinWidth`, `getMaxWidth`, `getInitialWidth` and their height twins return the pane's resolved limits; `splitPane` is the pane's DOM element; and a `collapsible` pane adds `collapse()`, `expand()`, `toggleCollapse()` and `isCollapsed()` (see [Collapsible panes](#collapsible-panes)). Object refs and callback refs both work, with explicit resizers and with `autoResizers`.
 
 `resetInitialSize` resets this pane only, and fires `onResetInitialSize` but not `onResizing` / `onResizeEnd`, where a double-click on the resizer resets both neighbours and fires all three. Next to a `grow` pane, as in the demo, the pane lands on its initial size; between two fixed panes the neighbour keeps its size, so reach for the double-click there.
 
 > Up to `v4.1.22`, `Split` replaced this ref with one of its own, so it stayed `null` inside a `Split`.
 
 <Demo data={demos.paneRef} />
+
+### Collapsible panes
+
+Set `collapsible` on a pane to let it fold away, as sidebars, consoles and inspectors do:
+
+- **Drag**: when a resizer moves the pane below `collapseThreshold`, the pane snaps to `collapsedSize` and the pane across the resizer takes the freed space. Drag back past the threshold and it opens again. A threshold below `minWidth` / `minHeight` makes the pane stop at its minimum first, then collapse once the pointer goes past the threshold.
+- **Keyboard**: the arrow keys collapse the pane the same way, and a key that grows a collapsed pane opens it at its threshold. <Kbd>Enter</Kbd> on an adjacent resizer collapses the pane, or expands it back to its size before the collapse.
+- **Double-click**: with `collapseOnDoubleClick`, a double-click on an adjacent resizer collapses or expands the pane instead of resetting the panes to their initial sizes.
+- **Ref**: the pane's handle gains `collapse()`, `expand()`, `toggleCollapse()` and `isCollapsed()`.
+
+`collapseThreshold` defaults to the pane's minimum along the split axis (`minWidth` in vertical orientation, `minHeight` in horizontal), or to `collapsedSize` when the pane has none; `collapsedSize` defaults to `0`. Both take a number in pixels, a string with a CSS unit or a breakpoint map. `onCollapseChange` fires with `true` when the pane collapses and `false` when it opens again, and the pane carries `data-collapsed` while it is collapsed.
+
+When both panes of a resizer are collapsible, <Kbd>Enter</Kbd> and the double-click act on the collapsed one, else on the smaller one. `collapse()` hands the space to the pane before (the pane after, for the first pane), as Mantine's `Splitter` does, and fires the same `onResizing` / `onResizeEnd` events as <Kbd>Enter</Kbd>. `expand()` takes back the size the pane had before it collapsed, as far as the neighbour's minimum allows.
+
+<Demo data={demos.collapsible} />
+
+#### A rail that stays visible
+
+A `collapsedSize` above zero keeps part of the pane on screen: here the sidebar folds into a 56 pixel rail of icons. The button drives it through the pane's ref, and `onCollapseChange` switches the content between links and icons.
+
+<Demo data={demos.collapsibleRail} />
+
+> **Note well**
+>
+> A collapsed pane keeps its content mounted, and focusable. When it collapses to `0`, keep keyboard users out of the hidden content: render it only while the pane is open, or set `inert` on it, from `onCollapseChange`.
 
 ## Multiple Panes
 
@@ -641,6 +676,8 @@ You may also use the Keyboard to navigate through the panes. Use the `Tab` key t
 
 By default, the `Arrow` keys will resize the panes by `8` pixel, but you can change this value using the `step` prop.
 Keeping the <Kbd>SHIFT</Kbd> key pressed while using the `Arrow` keys will resize the panes by `64` pixel, but you can change this value using the `shiftStep` prop.
+
+Press <Kbd>Enter</Kbd> on a resizer next to a [collapsible pane](#collapsible-panes) to collapse it or expand it back, and <Kbd>Esc</Kbd> to leave the resizer. A [disabled resizer](#disabled-resizer) is out of the tab order.
 
 <Demo data={demos.accessibility} />
 
