@@ -20,12 +20,19 @@ import {
   useStyles,
   type MantineBreakpoint,
 } from '@mantine/core';
-import React, { CSSProperties, useMemo, useRef, useState } from 'react';
+import { clamp } from '@mantine/hooks';
+import React, { CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { useResponsiveValue } from '../hooks/use-responsive-value';
 import { useSplitResizerOrientation } from '../hooks/use-split-resizer-orientation';
-import { SplitPaneHandlers } from '../Pane/SplitPane';
+import {
+  getPaneInternals,
+  type SplitPaneCollapseAction,
+  type SplitResizerLink,
+} from '../Pane/pane-internals';
+import type { SPLIT_PANE_SIZE, SplitPaneHandlers } from '../Pane/SplitPane';
 import { useSplitContext } from '../Split.context';
 import type { ResponsiveValue } from '../types';
+import { getExpandSize, getKeyboardDelta, pickCollapseSide, resolveCollapse } from './collapse';
 import {
   calculateSnappedPaneSizes,
   DEFAULT_SNAP_TOLERANCE,
@@ -146,6 +153,13 @@ export interface SplitResizerContextProps {
 
   /** Gradient configuration used when `variant="gradient"` and `hover` is set, default value is `theme.defaultGradient` */
   hoverGradient?: MantineGradient;
+
+  /**
+   * Locks the resizer: no dragging, keyboard resizing, double-click reset, snap or collapse, and
+   * none of the resize events. It leaves the tab order and carries `aria-disabled` and
+   * `data-disabled`. A pane's own `collapse()` / `expand()` still work. `false` by default
+   */
+  disabled?: boolean;
 }
 
 /** Dimensions of both adjacent panes reported during and after a resize operation */
@@ -358,6 +372,7 @@ export const defaultProps: Partial<SplitResizerContextProps> = {
   snapFrom: 'before',
   cursorVertical: 'col-resize',
   cursorHorizontal: 'row-resize',
+  disabled: false,
 };
 
 export const SplitResizer = factory<SplitResizerFactory>((_props) => {
@@ -391,6 +406,7 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
     variant,
     gradient,
     hoverGradient,
+    disabled,
 
     onResizeStart,
     onResizing,
@@ -461,141 +477,280 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
 
   const containerRef = useRef<HTMLButtonElement>(null);
 
+  const axis = orientation === 'vertical' ? 'width' : 'height';
+  const crossAxis = axis === 'width' ? 'height' : 'width';
+
+  // The sizes the panes had when the drag started: a pane the drag collapses expands back to it
+  const dragStartSizesRef = useRef<{ before: number; after: number } | null>(null);
+
+  /** The two panes around the resizer, `null` until both are mounted */
+  const getPanes = () => {
+    const before = beforeRef?.current;
+    const after = afterRef?.current;
+    const beforePane = before?.splitPane;
+    const afterPane = after?.splitPane;
+
+    if (!before || !after || !beforePane || !afterPane) {
+      return null;
+    }
+
+    return { before, after, beforePane, afterPane };
+  };
+
+  const getMin = (pane: SplitPaneHandlers) =>
+    axis === 'width' ? pane.getMinWidth?.() : pane.getMinHeight?.();
+
+  const getMax = (pane: SplitPaneHandlers) =>
+    axis === 'width' ? pane.getMaxWidth?.() : pane.getMaxHeight?.();
+
+  /** A pane's size along the split axis */
+  const getSize = (pane: HTMLDivElement) => pane.getBoundingClientRect()[axis];
+
+  /** A pane's size, with `size` along the split axis and the measured size across it */
+  const toPaneSize = (pane: HTMLDivElement, size: number) =>
+    ({ [axis]: size, [crossAxis]: pane.getBoundingClientRect()[crossAxis] }) as SPLIT_PANE_SIZE;
+
+  const measurePane = (pane: HTMLDivElement) => toPaneSize(pane, getSize(pane));
+
   /**
-   * Applies a horizontal (left/right) delta to the two adjacent panes,
-   * enforcing min/max width constraints. Used by both mouse drag and
-   * keyboard arrow handlers when orientation is vertical.
-   *
-   * @param deltaX - The pixel offset to apply (positive = move right)
+   * Records each pane's collapse state after a move. A pane keeps the size it had before the move
+   * (before the drag, for a pointer) as the size `expand()` restores, unless it was collapsed then.
    */
-  const processVerticalSize = (deltaX: number = 0) => {
-    if (!beforeRef?.current || !afterRef?.current) {
-      return;
-    }
-
-    const minBeforeWidth = beforeRef.current.getMinWidth?.();
-    const maxBeforeWidth = beforeRef.current.getMaxWidth?.();
-
-    const minAfterWidth = afterRef.current.getMinWidth?.();
-    const maxAfterWidth = afterRef.current.getMaxWidth?.();
-
-    const beforePane = beforeRef!.current!.splitPane;
-    const afterPane = afterRef!.current!.splitPane;
-    if (!beforePane || !afterPane) {
-      return;
-    }
-
-    const beforeWidth = beforePane!.getBoundingClientRect().width;
-    const afterWidth = afterPane!.getBoundingClientRect().width;
-    const nextSizes = calculateSnappedPaneSizes({
-      beforeSize: beforeWidth,
-      afterSize: afterWidth,
-      delta: deltaX,
-      minBeforeSize: minBeforeWidth,
-      maxBeforeSize: maxBeforeWidth,
-      minAfterSize: minAfterWidth,
-      maxAfterSize: maxAfterWidth,
-      snapPoints: normalizedSnap.snapPoints,
-      snapTolerance: normalizedSnap.snapTolerance,
-      snapFrom,
-    });
-
-    reportSnap(nextSizes.snappedPoint);
-
-    function setVerticalSize() {
-      const beforeWidthString = `${nextSizes.beforeSize}px`;
-      const afterWidthString = `${nextSizes.afterSize}px`;
-
-      const beforePaneSizes = {
-        width: nextSizes.beforeSize,
-        height: beforePane!.getBoundingClientRect().height,
-      };
-      const afterPaneSizes = {
-        width: nextSizes.afterSize,
-        height: afterPane!.getBoundingClientRect().height,
-      };
-      beforeRef?.current?.onResizing?.(beforePaneSizes);
-      afterRef?.current?.onResizing?.(afterPaneSizes);
-
-      onResizing?.({
-        beforePane: beforePaneSizes,
-        afterPane: afterPaneSizes,
-      });
-
-      beforePane!.style.width = beforeWidthString;
-      afterPane!.style.width = afterWidthString;
-    }
-
-    setVerticalSize();
+  const syncCollapsed = (
+    pane: SplitPaneHandlers,
+    collapsed: boolean,
+    sizeBefore: number,
+    collapsedSize = 0
+  ) => {
+    getPaneInternals(pane)?.setCollapsed(
+      collapsed,
+      sizeBefore > collapsedSize ? sizeBefore : undefined
+    );
   };
 
   /**
-   * Applies a vertical (up/down) delta to the two adjacent panes,
-   * enforcing min/max height constraints. Used by both mouse drag and
-   * keyboard arrow handlers when orientation is horizontal.
+   * Moves the resizer by `delta` pixels along the split axis, enforcing each pane's min/max, the
+   * snap points and the collapse thresholds. Used by both pointer drag and the arrow keys.
    *
-   * @param deltaY - The pixel offset to apply (positive = move down)
+   * @param delta - The pixel offset to apply (positive = move right or down)
+   * @param mode - `pointer` follows the pointer; `keyboard` jumps a collapsed pane open
    */
-  const processHorizontalSize = (deltaY: number = 0) => {
-    if (!beforeRef?.current || !afterRef?.current) {
+  const processSize = (delta: number, mode: 'pointer' | 'keyboard') => {
+    const panes = getPanes();
+    if (!panes) {
       return;
     }
 
-    const minBeforeHeight = beforeRef.current.getMinHeight?.();
-    const maxBeforeHeight = beforeRef.current.getMaxHeight?.();
+    const { before, after, beforePane, afterPane } = panes;
+    const beforeSize = getSize(beforePane);
+    const afterSize = getSize(afterPane);
+    const beforeCollapse = getPaneInternals(before)?.getCollapse(axis);
+    const afterCollapse = getPaneInternals(after)?.getCollapse(axis);
 
-    const minAfterHeight = afterRef.current.getMinHeight?.();
-    const maxAfterHeight = afterRef.current.getMaxHeight?.();
-
-    const beforePane = beforeRef!.current!.splitPane;
-    const afterPane = afterRef!.current!.splitPane;
-    if (!beforePane || !afterPane) {
-      return;
-    }
-
-    const beforeHeight = beforePane!.getBoundingClientRect().height;
-    const afterHeight = afterPane!.getBoundingClientRect().height;
-    const nextSizes = calculateSnappedPaneSizes({
-      beforeSize: beforeHeight,
-      afterSize: afterHeight,
-      delta: deltaY,
-      minBeforeSize: minBeforeHeight,
-      maxBeforeSize: maxBeforeHeight,
-      minAfterSize: minAfterHeight,
-      maxAfterSize: maxAfterHeight,
-      snapPoints: normalizedSnap.snapPoints,
-      snapTolerance: normalizedSnap.snapTolerance,
-      snapFrom,
-    });
-
-    reportSnap(nextSizes.snappedPoint);
-
-    function setHorizontalSize() {
-      const beforeHeightString = `${nextSizes.beforeSize}px`;
-      const afterHeightString = `${nextSizes.afterSize}px`;
-
-      const beforePaneSizes = {
-        width: beforePane!.getBoundingClientRect().width,
-        height: nextSizes.beforeSize,
-      };
-      const afterPaneSizes = {
-        width: afterPane!.getBoundingClientRect().width,
-        height: nextSizes.afterSize,
-      };
-
-      onResizing?.({
-        beforePane: beforePaneSizes,
-        afterPane: afterPaneSizes,
+    const collapseInput = {
+      beforeSize,
+      afterSize,
+      delta,
+      before: beforeCollapse,
+      after: afterCollapse,
+    };
+    const nextDelta = mode === 'keyboard' ? getKeyboardDelta(collapseInput) : delta;
+    const collapse = resolveCollapse({ ...collapseInput, delta: nextDelta });
+    const nextSizes =
+      collapse ??
+      calculateSnappedPaneSizes({
+        beforeSize,
+        afterSize,
+        delta: nextDelta,
+        minBeforeSize: getMin(before),
+        maxBeforeSize: getMax(before),
+        minAfterSize: getMin(after),
+        maxAfterSize: getMax(after),
+        snapPoints: normalizedSnap.snapPoints,
+        snapTolerance: normalizedSnap.snapTolerance,
+        snapFrom,
       });
 
-      beforeRef?.current?.onResizing?.(beforePaneSizes);
-      afterRef?.current?.onResizing?.(afterPaneSizes);
+    reportSnap('snappedPoint' in nextSizes ? nextSizes.snappedPoint : null);
 
-      beforePane!.style.height = beforeHeightString;
-      afterPane!.style.height = afterHeightString;
+    const beforePaneSizes = toPaneSize(beforePane, nextSizes.beforeSize);
+    const afterPaneSizes = toPaneSize(afterPane, nextSizes.afterSize);
+
+    before.onResizing?.(beforePaneSizes);
+    after.onResizing?.(afterPaneSizes);
+
+    onResizing?.({
+      beforePane: beforePaneSizes,
+      afterPane: afterPaneSizes,
+    });
+
+    beforePane.style[axis] = `${nextSizes.beforeSize}px`;
+    afterPane.style[axis] = `${nextSizes.afterSize}px`;
+
+    const startSizes = mode === 'pointer' ? dragStartSizesRef.current : null;
+    syncCollapsed(
+      before,
+      collapse?.side === 'before',
+      startSizes?.before ?? beforeSize,
+      beforeCollapse?.collapsedSize
+    );
+    syncCollapsed(
+      after,
+      collapse?.side === 'after',
+      startSizes?.after ?? afterSize,
+      afterCollapse?.collapsedSize
+    );
+  };
+
+  /**
+   * Reports the panes' sizes, read back from the DOM, after a change made in one step (a
+   * double-click, Enter, or a pane's `collapse()` / `expand()`): `onResizing` then `onResizeEnd`
+   * on the resizer and on each pane.
+   *
+   * @param trackDrag - also store the panes' new ratios for container resizes, as a drag does
+   */
+  const reportSizes = (trackDrag: boolean) => {
+    const panes = getPanes();
+    if (!panes) {
+      return;
     }
 
-    setHorizontalSize();
+    const { before, after, beforePane, afterPane } = panes;
+    const beforePaneSizes = measurePane(beforePane);
+    const afterPaneSizes = measurePane(afterPane);
+
+    onResizing?.({ beforePane: beforePaneSizes, afterPane: afterPaneSizes });
+    onResizeEnd?.({ beforePane: beforePaneSizes, afterPane: afterPaneSizes });
+
+    // After a reset, `notify*` skips the drag bookkeeping: the pane's `onResizeEnd` handle would
+    // re-mark the pane as dragged (storing `dragRatioRef`) and undo the reset on the next
+    // container resize. A collapse or an expansion wants that bookkeeping, as a drag does.
+    if (trackDrag) {
+      before.onResizing?.(beforePaneSizes);
+      after.onResizing?.(afterPaneSizes);
+      before.onResizeEnd?.(beforePaneSizes);
+      after.onResizeEnd?.(afterPaneSizes);
+    } else {
+      before.notifyResizing?.(beforePaneSizes);
+      after.notifyResizing?.(afterPaneSizes);
+      before.notifyResizeEnd?.(beforePaneSizes);
+      after.notifyResizeEnd?.(afterPaneSizes);
+    }
+  };
+
+  /**
+   * Collapses, expands or toggles the pane on `side` of the resizer. A collapse hands the pane's
+   * space to the other pane; an expansion takes back the size the pane had before collapsing (at
+   * least its threshold and min), as far as the other pane's min allows.
+   *
+   * @returns `false` when nothing changed: the pane is not collapsible, already in that state, the
+   * other pane is collapsed, or it has no room to give
+   */
+  const runCollapse = (side: 'before' | 'after', action: SplitPaneCollapseAction): boolean => {
+    const panes = getPanes();
+    if (!panes) {
+      return false;
+    }
+
+    const target = side === 'before' ? panes.before : panes.after;
+    const other = side === 'before' ? panes.after : panes.before;
+    const targetPane = side === 'before' ? panes.beforePane : panes.afterPane;
+    const otherPane = side === 'before' ? panes.afterPane : panes.beforePane;
+    const settings = getPaneInternals(target)?.getCollapse(axis);
+
+    if (!settings) {
+      return false;
+    }
+
+    const collapse = action === 'toggle' ? !settings.collapsed : action === 'collapse';
+    if (collapse === settings.collapsed) {
+      return false;
+    }
+
+    const targetSize = getSize(targetPane);
+    const otherSize = getSize(otherPane);
+    let nextTargetSize: number;
+
+    if (collapse) {
+      if (other.isCollapsed?.()) {
+        return false;
+      }
+
+      nextTargetSize = Math.min(settings.collapsedSize, targetSize + otherSize);
+    } else {
+      const wanted = clamp(
+        Math.max(settings.preCollapseSize ?? 0, getExpandSize(settings)),
+        getMin(target),
+        getMax(target)
+      );
+      const room = Math.max(0, otherSize - (getMin(other) ?? 0));
+      const grow = Math.min(wanted - targetSize, room);
+
+      if (grow <= 0) {
+        return false;
+      }
+
+      nextTargetSize = targetSize + grow;
+    }
+
+    targetPane.style[axis] = `${nextTargetSize}px`;
+    otherPane.style[axis] = `${targetSize + otherSize - nextTargetSize}px`;
+
+    syncCollapsed(target, collapse, targetSize, settings.collapsedSize);
+    reportSizes(true);
+
+    return true;
+  };
+
+  // Panes reach this resizer through the link, for their `collapse()` / `expand()` handlers. It is
+  // relinked after every commit, with that render's `runCollapse`: a pane can be replaced without
+  // its ref object changing.
+  useEffect(() => {
+    const link: SplitResizerLink = { run: runCollapse };
+    const beforeInternals = getPaneInternals(beforeRef?.current);
+    const afterInternals = getPaneInternals(afterRef?.current);
+
+    if (beforeInternals) {
+      beforeInternals.resizers.after = link;
+    }
+    if (afterInternals) {
+      afterInternals.resizers.before = link;
+    }
+
+    return () => {
+      if (beforeInternals?.resizers.after === link) {
+        beforeInternals.resizers.after = undefined;
+      }
+      if (afterInternals?.resizers.before === link) {
+        afterInternals.resizers.before = undefined;
+      }
+    };
+  });
+
+  /**
+   * The pane Enter (any collapsible pane) or a double-click (one with `collapseOnDoubleClick`)
+   * toggles, `null` when neither pane takes it
+   */
+  const pickToggleSide = (trigger: 'enter' | 'doubleClick') => {
+    const panes = getPanes();
+    if (!panes) {
+      return null;
+    }
+
+    const candidate = (pane: SplitPaneHandlers, element: HTMLDivElement) => {
+      const settings = getPaneInternals(pane)?.getCollapse(axis);
+
+      return {
+        candidate: !!settings && (trigger === 'enter' || settings.onDoubleClick),
+        collapsed: !!settings?.collapsed,
+        size: getSize(element),
+      };
+    };
+
+    return pickCollapseSide(
+      candidate(panes.before, panes.beforePane),
+      candidate(panes.after, panes.afterPane)
+    );
   };
 
   /**
@@ -608,8 +763,17 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
   const handleStart = (
     event: React.MouseEvent<HTMLButtonElement> | React.TouchEvent<HTMLButtonElement>
   ) => {
+    if (disabled) {
+      return;
+    }
+
     event.preventDefault();
     event.stopPropagation();
+
+    const panes = getPanes();
+    dragStartSizesRef.current = panes
+      ? { before: getSize(panes.beforePane), after: getSize(panes.afterPane) }
+      : null;
 
     document.body.style.userSelect = 'none';
     document.body.style.webkitUserSelect = 'none';
@@ -634,7 +798,7 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
 
   /**
    * Processes pointer movement during a resize, computing the delta from the
-   * resizer center and delegating to `processVerticalSize` or `processHorizontalSize`.
+   * resizer center and delegating to `processSize`.
    * Exits gracefully if adjacent pane refs are unavailable.
    *
    * @param event - The native mousemove or touchmove event
@@ -648,29 +812,42 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
     event.stopPropagation();
 
     const computedStyle = window.getComputedStyle(containerRef.current!);
+    const rect = containerRef.current!.getBoundingClientRect();
+    const point = 'clientX' in event ? event : event.touches[0];
 
     if (orientation === 'vertical') {
       const size = parseFloat(computedStyle.getPropertyValue('width'));
-      const clientX = 'clientX' in event ? event.clientX : event.touches[0].clientX;
-      const deltaX = clientX - containerRef.current!.getBoundingClientRect().left - size / 2;
-
-      return processVerticalSize(deltaX);
+      return processSize(point.clientX - rect.left - size / 2, 'pointer');
     }
 
     if (orientation === 'horizontal') {
       const size = parseFloat(computedStyle.getPropertyValue('height'));
-      const clientY = 'clientY' in event ? event.clientY : event.touches[0].clientY;
-      const deltaY = clientY - containerRef.current!.getBoundingClientRect().top - size / 2;
-
-      return processHorizontalSize(deltaY);
+      return processSize(point.clientY - rect.top - size / 2, 'pointer');
     }
   };
 
   /**
-   * Ends a mouse-initiated resize. Re-enables text selection, removes document
-   * listeners, resets the body cursor, and fires `onResizeEnd` on the resizer
-   * and both adjacent panes with their final dimensions.
+   * The end of a drag, shared by mouse and touch: resets the body cursor and fires `onResizeEnd`
+   * on the resizer and both adjacent panes with their final dimensions.
    */
+  const finishDrag = () => {
+    document.body.style.cursor = 'initial';
+    dragStartSizesRef.current = null;
+
+    const panes = getPanes();
+    if (!panes) {
+      return;
+    }
+
+    const beforePaneSizes = measurePane(panes.beforePane);
+    const afterPaneSizes = measurePane(panes.afterPane);
+
+    onResizeEnd?.({ beforePane: beforePaneSizes, afterPane: afterPaneSizes });
+    panes.before.onResizeEnd?.(beforePaneSizes);
+    panes.after.onResizeEnd?.(afterPaneSizes);
+  };
+
+  /** Ends a mouse-initiated resize: re-enables text selection and removes the document listeners */
   const handleMouseUp = () => {
     if (!beforeRef?.current || !afterRef?.current) {
       return;
@@ -682,34 +859,10 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
     document.removeEventListener('mousemove', handleMove);
     document.removeEventListener('mouseup', handleMouseUp);
 
-    document.body.style.cursor = 'initial';
-
-    const beforePane = beforeRef!.current!.splitPane;
-    const afterPane = afterRef!.current!.splitPane;
-
-    const beforePaneSizes = {
-      width: beforePane!.getBoundingClientRect().width,
-      height: beforePane!.getBoundingClientRect().height,
-    };
-    const afterPaneSizes = {
-      width: afterPane!.getBoundingClientRect().width,
-      height: afterPane!.getBoundingClientRect().height,
-    };
-
-    onResizeEnd?.({
-      beforePane: beforePaneSizes,
-      afterPane: afterPaneSizes,
-    });
-
-    beforeRef?.current?.onResizeEnd?.(beforePaneSizes);
-    afterRef?.current?.onResizeEnd?.(afterPaneSizes);
+    finishDrag();
   };
 
-  /**
-   * Ends a touch-initiated resize. Removes document listeners, resets the body
-   * cursor, and fires `onResizeEnd` on the resizer and both adjacent panes
-   * with their final dimensions.
-   */
+  /** Ends a touch-initiated resize: removes the document listeners */
   const handleTouchEnd = () => {
     if (!beforeRef?.current || !afterRef?.current) {
       return;
@@ -718,38 +871,19 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
     document.removeEventListener('touchmove', handleMove);
     document.removeEventListener('touchend', handleTouchEnd);
 
-    document.body.style.cursor = 'initial';
-
-    const beforePane = beforeRef!.current!.splitPane;
-    const afterPane = afterRef!.current!.splitPane;
-
-    const beforePaneSizes = {
-      width: beforePane!.getBoundingClientRect().width,
-      height: beforePane!.getBoundingClientRect().height,
-    };
-    const afterPaneSizes = {
-      width: afterPane!.getBoundingClientRect().width,
-      height: afterPane!.getBoundingClientRect().height,
-    };
-
-    onResizeEnd?.({
-      beforePane: beforePaneSizes,
-      afterPane: afterPaneSizes,
-    });
-
-    beforeRef?.current?.onResizeEnd?.(beforePaneSizes);
-    afterRef?.current?.onResizeEnd?.(afterPaneSizes);
+    finishDrag();
   };
 
   /**
    * Handles keyboard-driven resizing. Arrow Left/Right resize in vertical
    * orientation, Arrow Up/Down in horizontal orientation. Holding Shift
-   * uses the larger `shiftStep` increment. Escape blurs the resizer.
+   * uses the larger `shiftStep` increment. Enter collapses or expands an
+   * adjacent collapsible pane. Escape blurs the resizer.
    *
    * @param event - The React keyboard event
    */
   const handleKeyUp = (event: React.KeyboardEvent<HTMLButtonElement>) => {
-    if (containerRef.current !== document.activeElement) {
+    if (disabled || containerRef.current !== document.activeElement) {
       return;
     }
 
@@ -765,8 +899,7 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
       event.stopPropagation();
 
       const deltaSign = code === 'ArrowRight' ? 1 : -1;
-      const deltaX = delta * deltaSign;
-      return processVerticalSize(deltaX);
+      return processSize(delta * deltaSign, 'keyboard');
     }
 
     if (orientation === 'horizontal' && arrowUpDown) {
@@ -774,8 +907,18 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
       event.stopPropagation();
 
       const deltaSign = code === 'ArrowDown' ? 1 : -1;
-      const deltaY = delta * deltaSign;
-      return processHorizontalSize(deltaY);
+      return processSize(delta * deltaSign, 'keyboard');
+    }
+
+    if (event.key === 'Enter') {
+      const side = pickToggleSide('enter');
+
+      if (side) {
+        event.preventDefault();
+        event.stopPropagation();
+        runCollapse(side, 'toggle');
+      }
+      return;
     }
 
     if (code === 'Escape') {
@@ -786,8 +929,9 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
   };
 
   /**
-   * Resets both adjacent panes to their initial sizes and fires the
-   * `onDoubleClick` callback. Triggered by a double-click on the resizer.
+   * Resets both adjacent panes to their initial sizes, or toggles a pane
+   * set to `collapseOnDoubleClick`, then fires the `onDoubleClick` callback.
+   * A disabled resizer only fires the callback.
    *
    * @param e - The originating double-click mouse event
    */
@@ -795,44 +939,17 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
     e.preventDefault();
     e.stopPropagation();
 
-    beforeRef?.current?.resetInitialSize?.(e);
-    afterRef?.current?.resetInitialSize?.(e);
+    if (!disabled) {
+      const side = pickToggleSide('doubleClick');
 
-    // Report final sizes after reset
-    if (beforeRef?.current && afterRef?.current) {
-      const beforePane = beforeRef.current.splitPane;
-      const afterPane = afterRef.current.splitPane;
+      if (side) {
+        runCollapse(side, 'toggle');
+      } else {
+        beforeRef?.current?.resetInitialSize?.(e);
+        afterRef?.current?.resetInitialSize?.(e);
 
-      if (beforePane && afterPane) {
-        const beforePaneSizes = {
-          width: beforePane.getBoundingClientRect().width,
-          height: beforePane.getBoundingClientRect().height,
-        };
-        const afterPaneSizes = {
-          width: afterPane.getBoundingClientRect().width,
-          height: afterPane.getBoundingClientRect().height,
-        };
-
-        onResizing?.({
-          beforePane: beforePaneSizes,
-          afterPane: afterPaneSizes,
-        });
-
-        onResizeEnd?.({
-          beforePane: beforePaneSizes,
-          afterPane: afterPaneSizes,
-        });
-
-        // Use `notify*` variants here: the pane's `onResizeEnd` imperative
-        // handle re-marks the pane as dragged (storing `dragRatioRef`), which
-        // would immediately undo the `resetInitialSize` we just performed on
-        // the next container resize. `notifyResizing` / `notifyResizeEnd` fire
-        // the user-facing prop callbacks without touching drag bookkeeping.
-        beforeRef.current.notifyResizing?.(beforePaneSizes);
-        afterRef.current.notifyResizing?.(afterPaneSizes);
-
-        beforeRef.current.notifyResizeEnd?.(beforePaneSizes);
-        afterRef.current.notifyResizeEnd?.(afterPaneSizes);
+        // Report final sizes after reset
+        reportSizes(false);
       }
     }
 
@@ -842,12 +959,14 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
   return (
     <UnstyledButton
       ref={containerRef}
-      mod={{ orientation, snapping: isSnapping }}
+      mod={{ orientation, snapping: isSnapping, disabled }}
       onMouseDown={handleStart}
       onKeyDown={handleKeyUp}
       onTouchStart={handleStart}
       onDoubleClick={handleDoubleClick}
       aria-label="Resize"
+      aria-disabled={disabled || undefined}
+      tabIndex={disabled ? -1 : undefined}
       {...getStyles('root', { variant: variant || 'default' })}
       {...rest}
     />

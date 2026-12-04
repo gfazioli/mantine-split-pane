@@ -1336,3 +1336,85 @@ export function PaneRef(p: SplitProps) {
     </Stack>
   );
 }
+
+export function DisabledResizer(p: SplitProps) {
+  const [locked, setLocked] = useState(true);
+
+  return (
+    <Stack>
+      <Group>
+        <Button variant="default" onClick={() => setLocked((value) => !value)}>
+          {locked ? 'Unlock' : 'Lock'} the first resizer
+        </Button>
+      </Group>
+      <Split {...p}>
+        <Split.Pane initialWidth={160}>
+          <Paper withBorder>
+            <Title order={4}>Toolbar</Title>
+          </Paper>
+        </Split.Pane>
+        <Split.Resizer disabled={locked} />
+        <Split.Pane grow>
+          <Paper withBorder>
+            <Title order={4}>Content</Title>
+          </Paper>
+        </Split.Pane>
+        <Split.Resizer />
+        <Split.Pane initialWidth={200}>
+          <Paper withBorder>
+            <Title order={4}>Inspector</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+    </Stack>
+  );
+}
+
+export function CollapsiblePanes(p: SplitProps) {
+  const sidebarRef = useRef<SplitPaneHandlers>(null);
+  const [log, setLog] = useState<string[]>([]);
+  const record = (pane: string) => (collapsed: boolean) =>
+    setLog((lines) => [`${pane} ${collapsed ? 'collapsed' : 'expanded'}`, ...lines].slice(0, 4));
+
+  return (
+    <Stack>
+      <Group>
+        <Button onClick={() => sidebarRef.current?.toggleCollapse?.()}>Toggle sidebar</Button>
+        <Code>{log.join(' · ') || 'Drag a resizer to an edge, or press Enter on it'}</Code>
+      </Group>
+      <Split {...p}>
+        <Split.Pane
+          ref={sidebarRef}
+          initialWidth={240}
+          minWidth={180}
+          collapsible
+          collapseThreshold={90}
+          collapsedSize={48}
+          onCollapseChange={record('Sidebar')}
+        >
+          <Paper withBorder>
+            <Title order={4}>Sidebar</Title>
+          </Paper>
+        </Split.Pane>
+        <Split.Resizer />
+        <Split.Pane grow>
+          <Paper withBorder>
+            <Title order={4}>Editor</Title>
+          </Paper>
+        </Split.Pane>
+        <Split.Resizer />
+        <Split.Pane
+          initialWidth={220}
+          minWidth={160}
+          collapsible
+          collapseOnDoubleClick
+          onCollapseChange={record('Inspector')}
+        >
+          <Paper withBorder>
+            <Title order={4}>Inspector</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+    </Stack>
+  );
+}

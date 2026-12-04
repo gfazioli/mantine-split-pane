@@ -1,0 +1,50 @@
+// Kept out of SplitPane.tsx: the docs generator reads every function that file exports as a
+// component, and would take a handle parameter for the pane's props.
+import type { PaneCollapse } from '../Resizer/collapse';
+import type { SplitPaneHandlers } from './SplitPane';
+
+export type SplitPaneCollapseAction = 'collapse' | 'expand' | 'toggle';
+
+/**
+ * What a resizer offers the panes on its two sides
+ * @access private
+ */
+export interface SplitResizerLink {
+  /** Collapses, expands or toggles the pane on `side` of the resizer; `false` when nothing changed */
+  run: (side: 'before' | 'after', action: SplitPaneCollapseAction) => boolean;
+}
+
+/** A collapsible pane's settings, resolved to pixels along one axis */
+export interface SplitPaneCollapseSettings extends PaneCollapse {
+  /** A double-click on an adjacent resizer toggles the pane */
+  onDoubleClick: boolean;
+
+  /** The pane's size before it last collapsed */
+  preCollapseSize?: number;
+}
+
+/**
+ * The part of a pane only its resizers use, kept off the public handle
+ * @access private
+ */
+export interface SplitPaneInternals {
+  /** The collapse settings, `undefined` when the pane is not collapsible */
+  getCollapse: (axis: 'width' | 'height') => SplitPaneCollapseSettings | undefined;
+
+  /** Records a collapse or an expansion, and fires `onCollapseChange` when the state changes */
+  setCollapsed: (collapsed: boolean, preCollapseSize?: number) => void;
+
+  /** The resizers on each side of the pane, linked by the resizers themselves */
+  resizers: { before?: SplitResizerLink; after?: SplitResizerLink };
+}
+
+const paneInternals = new WeakMap<SplitPaneHandlers, SplitPaneInternals>();
+
+export function registerPaneInternals(handle: SplitPaneHandlers, internals: SplitPaneInternals) {
+  paneInternals.set(handle, internals);
+}
+
+/** The internals behind a pane handle, `undefined` for anything else */
+export function getPaneInternals(handle: SplitPaneHandlers | null | undefined) {
+  return handle ? paneInternals.get(handle) : undefined;
+}
