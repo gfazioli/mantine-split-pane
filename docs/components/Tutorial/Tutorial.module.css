@@ -1,0 +1,92 @@
+.tutorial {
+  margin: var(--mantine-spacing-xl) 0 0;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--mantine-font-family-headings);
+  font-size: var(--mantine-h3-font-size);
+  font-weight: 500;
+  color: var(--mantine-color-bright);
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+.frame {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-dark-9);
+}
+
+.frame iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.poster {
+  display: block;
+  position: absolute;
+  inset: 0;
+}
+
+.poster img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.play {
+  position: absolute;
+  right: var(--mantine-spacing-md);
+  bottom: var(--mantine-spacing-md);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px 8px 12px;
+  border-radius: 999px;
+  background: var(--mantine-color-white);
+  color: var(--mantine-color-black);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  box-shadow: var(--mantine-shadow-md);
+  transition: transform 150ms ease;
+}
+
+.poster:hover .play,
+.poster:focus-visible .play {
+  transform: scale(1.06);
+}
+
+.poster:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.caption {
+  margin-top: var(--mantine-spacing-sm);
+  color: light-dark(var(--mantine-color-gray-7), var(--mantine-color-dark-1));
+  font-size: var(--mantine-font-size-sm);
+}
+
+.caption a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.summary {
+  margin: var(--mantine-spacing-xs) 0 var(--mantine-spacing-md);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.figure {
+  margin: 0;
+}
