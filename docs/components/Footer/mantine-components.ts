@@ -45,7 +45,6 @@ export const mantineComponentsDataDisplay: MantineComponentLink[] = [
     title: 'Book',
     href: 'https://gfazioli.github.io/mantine-book',
     newWindow: true,
-    new: true,
   },
   {
     key: 'clock',
@@ -151,6 +150,13 @@ export const mantineComponentsEffectsAnimations: MantineComponentLink[] = [
     title: 'Reflection',
     href: 'https://gfazioli.github.io/mantine-reflection',
     newWindow: true,
+  },
+  {
+    key: 'scheme-transition',
+    title: 'Scheme Transition',
+    href: 'https://gfazioli.github.io/mantine-scheme-transition',
+    newWindow: true,
+    new: true,
   },
   {
     key: 'spinner',
