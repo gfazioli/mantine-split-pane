@@ -1,6 +1,6 @@
 # Mantine Split Pane Component
 
-<img alt="Mantine Split Pane" src="https://github.com/gfazioli/mantine-split-pane/blob/master/logo.jpeg" />
+<img alt="Mantine Split Pane" src="https://mantine-extensions.vercel.app/images/mantine-split-pane.jpeg" />
 
 <div align="center">
 
@@ -240,6 +240,3 @@ Open source thrives when those who benefit can give back—even a small monthly 
 Your help truly matters.
 
 💚 [Become a sponsor](https://github.com/sponsors/gfazioli?o=esc) today and help me keep this project reliable, up-to-date, and growing for everyone.
-
----
-https://github.com/user-attachments/assets/2e45af2b-60c7-4cb3-9b9a-6cf0e710af1c
