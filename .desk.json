@@ -1,0 +1,7 @@
+{
+  "//": "This repository's own commands, for Undolog Desk (Comandi: Verifica runs verify, Riordina runs settle, from the root). setup is the CI's install; verify is CLAUDE.md's clean and build before the test, with the CI's docs build; settle is CLAUDE.md's recipe that removes every build folder and install, all git-ignored, and needs no install to run.",
+  "setup": ["yarn"],
+  "verify": ["yarn clean", "yarn build", "yarn docs:build", "yarn test"],
+  "dev": ["yarn dev"],
+  "settle": ["rm -rf ./package/dist ./docs/.next ./docs/out ./node_modules ./docs/node_modules ./package/node_modules"]
+}
