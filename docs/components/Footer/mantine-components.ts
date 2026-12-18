@@ -59,6 +59,13 @@ export const mantineComponentsDataDisplay: MantineComponentLink[] = [
     newWindow: true,
   },
   {
+    key: 'dynamic-island',
+    title: 'Dynamic Island',
+    href: 'https://gfazioli.github.io/mantine-dynamic-island',
+    newWindow: true,
+    new: true,
+  },
+  {
     key: 'json-tree',
     title: 'JSON Tree',
     href: 'https://gfazioli.github.io/mantine-json-tree',
@@ -130,13 +137,6 @@ export const mantineComponentsEffectsAnimations: MantineComponentLink[] = [
     title: 'Border Animate',
     href: 'https://gfazioli.github.io/mantine-border-animate',
     newWindow: true,
-  },
-  {
-    key: 'dynamic-island',
-    title: 'Dynamic Island',
-    href: 'https://gfazioli.github.io/mantine-dynamic-island',
-    newWindow: true,
-    new: true,
   },
   { key: 'flip', title: 'Flip', href: 'https://gfazioli.github.io/mantine-flip', newWindow: true },
   {
