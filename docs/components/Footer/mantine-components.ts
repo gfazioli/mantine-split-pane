@@ -131,6 +131,13 @@ export const mantineComponentsEffectsAnimations: MantineComponentLink[] = [
     href: 'https://gfazioli.github.io/mantine-border-animate',
     newWindow: true,
   },
+  {
+    key: 'dynamic-island',
+    title: 'Dynamic Island',
+    href: 'https://gfazioli.github.io/mantine-dynamic-island',
+    newWindow: true,
+    new: true,
+  },
   { key: 'flip', title: 'Flip', href: 'https://gfazioli.github.io/mantine-flip', newWindow: true },
   {
     key: 'marquee',
@@ -156,7 +163,6 @@ export const mantineComponentsEffectsAnimations: MantineComponentLink[] = [
     title: 'Scheme Transition',
     href: 'https://gfazioli.github.io/mantine-scheme-transition',
     newWindow: true,
-    new: true,
   },
   {
     key: 'spinner',
