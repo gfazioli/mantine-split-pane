@@ -63,7 +63,6 @@ export const mantineComponentsDataDisplay: MantineComponentLink[] = [
     title: 'Dynamic Island',
     href: 'https://gfazioli.github.io/mantine-dynamic-island',
     newWindow: true,
-    new: true,
   },
   {
     key: 'json-tree',
@@ -139,6 +138,13 @@ export const mantineComponentsEffectsAnimations: MantineComponentLink[] = [
     newWindow: true,
   },
   { key: 'flip', title: 'Flip', href: 'https://gfazioli.github.io/mantine-flip', newWindow: true },
+  {
+    key: 'glass',
+    title: 'Glass',
+    href: 'https://gfazioli.github.io/mantine-glass',
+    newWindow: true,
+    new: true,
+  },
   {
     key: 'marquee',
     title: 'Marquee',
