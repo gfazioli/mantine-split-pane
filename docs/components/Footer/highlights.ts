@@ -22,6 +22,6 @@ export const highlights = [
   {
     key: 'youtube',
     title: 'YouTube',
-    href: 'https://www.youtube.com/playlist?list=PL85tTROKkZrWyqCcmNCdWajpx05-cTal4',
+    href: 'https://www.youtube.com/playlist?list=PLdYqZHmBU1Bk',
   },
 ];
