@@ -78,6 +78,13 @@ export const mantineComponentsDataDisplay: MantineComponentLink[] = [
     newWindow: true,
   },
   {
+    key: 'orb',
+    title: 'Orb',
+    href: 'https://gfazioli.github.io/mantine-orb',
+    newWindow: true,
+    new: true,
+  },
+  {
     key: 'qr-code',
     title: 'QR Code',
     href: 'https://gfazioli.github.io/mantine-qr-code',
@@ -103,7 +110,6 @@ export const mantineComponentsInputsNavigation: MantineComponentLink[] = [
     title: 'Cover Flow',
     href: 'https://gfazioli.github.io/mantine-cover-flow',
     newWindow: true,
-    new: true,
   },
   {
     key: 'depth-select',
