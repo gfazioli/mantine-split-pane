@@ -136,6 +136,7 @@ export interface SplitResizerContextProps {
    * Reference pane used to interpret `snapPoints`.
    * `'before'` (default): each value is the pixel size of the pane that precedes the resizer.
    * `'after'`: each value is the pixel size of the pane that follows the resizer.
+   * Both follow the reading direction: in RTL, the pane that precedes the resizer is on its right.
    */
   snapFrom?: SnapReference;
 
@@ -161,12 +162,12 @@ export interface SplitResizerContextProps {
 
 /** Dimensions of both adjacent panes reported during and after a resize operation */
 export type SPLIT_PANE_RESIZE_SIZES = {
-  /** Dimensions of the pane before (left or top of) the resizer */
+  /** Dimensions of the pane before the resizer (left or top of it, right of it in RTL) */
   beforePane: {
     width: number;
     height: number;
   };
-  /** Dimensions of the pane after (right or bottom of) the resizer */
+  /** Dimensions of the pane after the resizer (right or bottom of it, left of it in RTL) */
   afterPane: {
     width: number;
     height: number;

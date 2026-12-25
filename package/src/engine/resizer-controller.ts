@@ -38,10 +38,10 @@ export interface ResizerControllerOptions {
   cursorVertical?: React.CSSProperties['cursor'];
   cursorHorizontal?: React.CSSProperties['cursor'];
 
-  /** The pane before (left or top of) the resizer */
+  /** The pane before the resizer in reading order (left or top of it, right of it in RTL) */
   getBefore: () => SplitPaneHandlers | null | undefined;
 
-  /** The pane after (right or bottom of) the resizer */
+  /** The pane after the resizer in reading order (right or bottom of it, left of it in RTL) */
   getAfter: () => SplitPaneHandlers | null | undefined;
 
   onResizeStart?: () => void;
@@ -463,6 +463,7 @@ export function createResizerController(
   /**
    * Processes pointer movement during a resize, computing the delta from the
    * point where the resizer was taken hold of and delegating to `processSize`.
+   * Right to left, the pane before the resizer is on its right.
    * Exits gracefully if the adjacent panes are unavailable.
    *
    * @param event - The native mousemove or touchmove event
@@ -475,7 +476,8 @@ export function createResizerController(
     event.preventDefault();
     event.stopPropagation();
 
-    processSize(getPointerOffset(getPoint(event)) - grabOffset, 'pointer');
+    const offset = getPointerOffset(getPoint(event)) - grabOffset;
+    processSize(options.engine.isReversed() ? -offset : offset, 'pointer');
   };
 
   /**
@@ -565,7 +567,8 @@ export function createResizerController(
 
   /**
    * Handles keyboard-driven resizing. Arrow Left/Right resize in vertical
-   * orientation, Arrow Up/Down in horizontal orientation. Holding Shift
+   * orientation, moving the resizer the way they point in both reading
+   * directions, Arrow Up/Down in horizontal orientation. Holding Shift
    * uses the larger `shiftStep` increment. Home and End take the pane before
    * the resizer to its smallest and largest reachable size. Enter collapses or
    * expands an adjacent collapsible pane. Escape blurs the resizer.
@@ -588,7 +591,7 @@ export function createResizerController(
       event.preventDefault();
       event.stopPropagation();
 
-      const deltaSign = code === 'ArrowRight' ? 1 : -1;
+      const deltaSign = (code === 'ArrowRight') === options.engine.isReversed() ? -1 : 1;
       processSize(delta * deltaSign, 'keyboard');
       options.engine.syncAria();
       return;

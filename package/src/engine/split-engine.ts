@@ -29,8 +29,18 @@ export interface SplitEngineResizer {
 
 /** What the panes and the resizers of one split share */
 export interface SplitEngine {
+  /** The element that lays the panes out; a ref callback */
+  setContainer: (element: HTMLElement | null) => void;
+
   /** Hands the engine a render's settings, once React commits them */
   commit: (options: SplitEngineOptions) => void;
+
+  /**
+   * `true` when the panes run right to left: a vertical split whose container has the computed
+   * direction `rtl`, whether it comes from Mantine's `DirectionProvider` (which sets `dir` on the
+   * document) or from a `dir` attribute anywhere above
+   */
+  isReversed: () => boolean;
 
   /** The mounted panes, in order */
   readPanes: () => PaneState[];
@@ -73,6 +83,7 @@ export function readPane(
 
 export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngine {
   let options = initialOptions;
+  let container: HTMLElement | null = null;
   const resizers = new Set<SplitEngineResizer>();
 
   const readPanes = () => {
@@ -84,9 +95,18 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
   };
 
   return {
+    setContainer: (element) => {
+      container = element;
+    },
+
     commit: (next) => {
       options = next;
     },
+
+    isReversed: () =>
+      options.orientation === 'vertical' &&
+      !!container &&
+      window.getComputedStyle(container).direction === 'rtl',
 
     readPanes,
 

@@ -1,4 +1,5 @@
 import { render } from '@mantine-tests/core';
+import { DirectionProvider, useDirection } from '@mantine/core';
 import { act, fireEvent, screen } from '@testing-library/react';
 import React from 'react';
 import type { SplitPaneHandlers } from './Pane/SplitPane';
@@ -1146,6 +1147,112 @@ describe('Split', () => {
         expect(separator).toHaveAttribute('aria-valuenow');
         expect(separator).toHaveAttribute('aria-controls', separator.previousElementSibling!.id);
       });
+    });
+  });
+
+  describe('right-to-left layouts (#57)', () => {
+    // jsdom does not compute `direction` from the `dir` attribute: the nearest one sets it, as in HTML
+    let computedStyle: jest.SpyInstance;
+    beforeEach(() => {
+      const original = window.getComputedStyle.bind(window);
+      computedStyle = jest.spyOn(window, 'getComputedStyle').mockImplementation((element) => {
+        const style = original(element);
+        const direction = element.closest('[dir]')?.getAttribute('dir') ?? 'ltr';
+        return new Proxy(style, {
+          get: (target, name) => {
+            const value = name === 'direction' ? direction : Reflect.get(target, name, target);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+      });
+    });
+    afterEach(() => {
+      computedStyle.mockRestore();
+      document.documentElement.removeAttribute('dir');
+    });
+
+    function setupRtl(
+      splitProps: TestSplitProps = {},
+      wrap: (split: React.ReactElement) => React.ReactElement = (split) => (
+        <div dir="rtl">{split}</div>
+      )
+    ) {
+      render(
+        wrap(
+          <Split {...splitProps}>
+            <Split.Pane initialWidth={300} initialHeight={300}>
+              Pane 1
+            </Split.Pane>
+            <Split.Resizer />
+            <Split.Pane initialWidth={700} initialHeight={700}>
+              Pane 2
+            </Split.Pane>
+          </Split>
+        )
+      );
+      return wireSplit(splitProps.orientation !== 'horizontal');
+    }
+
+    const press = (resizer: HTMLElement, code: string) => {
+      resizer.focus();
+      fireEvent.keyDown(resizer, { key: code, code });
+    };
+
+    it('grows the leading pane when the resizer moves towards the end of the line, on the left', () => {
+      const { resizer, sizes } = setupRtl();
+      fireEvent.mouseDown(resizer, { clientX: 305, clientY: 0 });
+      fireEvent.mouseMove(document, { clientX: 255, clientY: 0 });
+      expect(sizes()).toEqual(['350px', '650px']);
+    });
+
+    it('moves the resizer the way the arrow keys point', () => {
+      const { resizer, sizes } = setupRtl({ step: 50 });
+      press(resizer, 'ArrowLeft');
+      expect(sizes()).toEqual(['350px', '650px']);
+      press(resizer, 'ArrowRight');
+      press(resizer, 'ArrowRight');
+      expect(sizes()).toEqual(['250px', '750px']);
+    });
+
+    it('keeps Home, End and snapFrom on the reading order', () => {
+      const { resizer, sizes } = setupRtl({ step: 95, snapPoints: [400], snapFrom: 'before' });
+      press(resizer, 'ArrowLeft');
+      expect(sizes()).toEqual(['400px', '600px']);
+      press(resizer, 'Home');
+      expect(sizes()).toEqual(['0px', '1000px']);
+    });
+
+    it('leaves a horizontal split alone', () => {
+      const { resizer, sizes } = setupRtl({ orientation: 'horizontal', step: 50 });
+      press(resizer, 'ArrowDown');
+      expect(sizes()).toEqual(['350px', '650px']);
+    });
+
+    it('follows the direction Mantine sets on the document', () => {
+      const setter = { setDirection: (_dir: 'ltr' | 'rtl') => {} };
+      function Direction({ children }: { children?: React.ReactNode }) {
+        setter.setDirection = useDirection().setDirection;
+        return <>{children}</>;
+      }
+
+      const { resizer, sizes } = setupRtl({ step: 50 }, (split) => (
+        <DirectionProvider>
+          <Direction>{split}</Direction>
+        </DirectionProvider>
+      ));
+
+      press(resizer, 'ArrowRight');
+      expect(sizes()).toEqual(['350px', '650px']);
+      act(() => setter.setDirection('rtl'));
+      press(resizer, 'ArrowRight');
+      expect(sizes()).toEqual(['300px', '700px']);
+    });
+
+    it('follows a left-to-right island in a right-to-left page', () => {
+      document.documentElement.setAttribute('dir', 'rtl');
+      const { resizer, sizes } = setupRtl({ step: 50 }, (split) => <div dir="ltr">{split}</div>);
+      press(resizer, 'ArrowRight');
+      expect(sizes()).toEqual(['350px', '650px']);
     });
   });
 

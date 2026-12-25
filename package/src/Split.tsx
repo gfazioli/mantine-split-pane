@@ -146,9 +146,6 @@ export const Split = factory<SplitFactory>((_props) => {
     }
   }, [containerRect.width, containerRect.height]);
 
-  // Merge the external forwarded ref with the ResizeObserver ref
-  const mergedRef = useMergedRef(ref as React.Ref<HTMLDivElement>, resizeObserverRef);
-
   const getStyles = useStyles<SplitFactory>({
     name: 'Split',
     props,
@@ -250,6 +247,13 @@ export const Split = factory<SplitFactory>((_props) => {
     getPanes: () => paneRefs.map((paneRef) => paneRef.current),
   };
   const [engine] = useState(() => createSplitEngine(engineOptions));
+
+  // Merge the external forwarded ref with the ResizeObserver ref and the engine's
+  const mergedRef = useMergedRef(
+    ref as React.Ref<HTMLDivElement>,
+    resizeObserverRef,
+    engine.setContainer
+  );
 
   useIsomorphicEffect(() => engine.commit(engineOptions));
 
