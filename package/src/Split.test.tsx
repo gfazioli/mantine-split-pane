@@ -643,6 +643,26 @@ describe('Split', () => {
       expect(sizes()).toEqual(['350px', '650px']);
     });
 
+    it('waits for the finger on the resizer, whatever the others do', () => {
+      const { resizer, sizes } = setupSplit();
+      const resting = { identifier: 1, clientX: 900, clientY: 0 };
+      const finger = (clientX: number) => ({ identifier: 2, clientX, clientY: 0 });
+      fireEvent.touchStart(resizer, {
+        touches: [resting, finger(305)],
+        changedTouches: [finger(305)],
+      });
+      fireEvent.touchMove(document, { touches: [resting, finger(355)] });
+      expect(sizes()).toEqual(['350px', '650px']);
+
+      fireEvent.touchEnd(document, { touches: [finger(355)], changedTouches: [resting] });
+      fireEvent.touchMove(document, { touches: [finger(405)] });
+      expect(sizes()).toEqual(['400px', '600px']);
+
+      fireEvent.touchEnd(document, { touches: [], changedTouches: [finger(405)] });
+      fireEvent.touchMove(document, { touches: [finger(455)] });
+      expect(sizes()).toEqual(['400px', '600px']);
+    });
+
     it('comes when the split unmounts, without calling back', () => {
       const onResizeEnd = jest.fn();
       const onResizing = jest.fn();
@@ -1736,6 +1756,163 @@ describe('Split', () => {
       } finally {
         container.restore();
       }
+    });
+
+    it.each([
+      ['initial', { initialWidth: '25%' }, {}],
+      ['controlled', {}, { sizes: ['25%', '25%', '25%'] }],
+    ])('takes %s percentages again when a hidden split appears', (_, paneProps, splitProps) => {
+      const container = mockContainerResize();
+      let width = 0;
+      const rect = jest
+        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+        .mockImplementation(() => ({ width, height: 200 }) as DOMRect);
+      try {
+        render(
+          <Split autoResizers {...splitProps}>
+            {[0, 1, 2].map((i) => (
+              <Split.Pane key={i} data-testid={`pane-${i}`} minWidth={20} {...paneProps}>
+                {i}
+              </Split.Pane>
+            ))}
+          </Split>
+        );
+        const size = () => screen.getByTestId('pane-1').style.width;
+        expect(size()).toBe('20px');
+        width = 800;
+        container.resize(800);
+        expect(size()).toBe('200px');
+      } finally {
+        container.restore();
+        rect.mockRestore();
+      }
+    });
+
+    describe('a layout that comes back', () => {
+      let container: ReturnType<typeof mockContainerResize>;
+      beforeEach(() => {
+        container = mockContainerResize();
+      });
+      afterEach(() => container.restore());
+
+      /** Three panes at 25%, 50% and 25% of 620 pixels, that refuse a change until told otherwise */
+      function setupPercent(paneProps: TestPaneProps = {}) {
+        const split = setupControlled({ paneProps: { initialWidth: undefined, ...paneProps } });
+        const root = split.panes[0].parentElement!.getBoundingClientRect as jest.Mock;
+        const resize = (width: number) => {
+          root.mockReturnValue({ width, height: 200 });
+          container.resize(width);
+        };
+        resize(620);
+        split.setSizes(['25%', '50%', '25%']);
+        const dragBy = (index: number, delta: number) => {
+          split.drag(index)(delta);
+          fireEvent.mouseUp(document);
+          return split.onSizesChange.mock.lastCall![0] as number[];
+        };
+        return { ...split, resize, dragBy };
+      }
+
+      it('follows the container when the parent accepts it later', () => {
+        const { dragBy, setSizes, sizes, resize } = setupPercent();
+        const next = dragBy(0, 31);
+        expect(sizes()).toEqual([155, 310, 155]);
+        setSizes(next);
+        expect(sizes()).toEqual([186, 279, 155]);
+        resize(1240);
+        expect(sizes()).toEqual([372, 558, 310]);
+      });
+
+      it('fits the container of now when it comes from an undo, rounded or not', () => {
+        const { dragBy, setSizes, sizes, resize } = setupPercent();
+        const first = dragBy(0, 31);
+        setSizes(first);
+        setSizes(dragBy(1, 62));
+        expect(sizes()).toEqual([186, 341, 93]);
+        resize(1240);
+        setSizes(first.map((size) => Math.round(size - 0.3)));
+        expect(sizes()).toEqual([372, 558, 310]);
+        resize(620);
+        expect(sizes()).toEqual([186, 279, 155]);
+      });
+
+      it('keeps pixels of the parent as they are', () => {
+        const { dragBy, setSizes, sizes, resize } = setupPercent();
+        setSizes(dragBy(0, 31));
+        setSizes(['25%', 345, 120]);
+        resize(1240);
+        expect(sizes()).toEqual([310, 345, 120]);
+      });
+
+      it('follows the container when a limit changes, as at a breakpoint', () => {
+        let setMin!: (min: number) => void;
+        function Harness() {
+          const [sizes, setSizes] = React.useState<Sizes>(['30%', '70%']);
+          const [min, set] = React.useState(100);
+          setMin = (next) => act(() => set(next));
+          return (
+            <Split sizes={sizes} onSizesChange={setSizes}>
+              <Split.Pane minWidth={min}>1</Split.Pane>
+              <Split.Resizer />
+              <Split.Pane>2</Split.Pane>
+            </Split>
+          );
+        }
+        render(<Harness />);
+        const { pane1, pane2, resizer, sizes, dragTo } = wireSplit(true);
+        const root = pane1.parentElement!;
+        const resize = (width: number) => {
+          root.getBoundingClientRect = () => ({ width, height: 200 }) as DOMRect;
+          container.resize(width);
+        };
+        resize(1000);
+        press(resizer);
+        dragTo(400);
+        fireEvent.mouseUp(document);
+        expect([pane1.style.width, pane2.style.width]).toEqual(['400px', '600px']);
+        setMin(200);
+        expect(sizes()).toEqual(['400px', '600px']);
+        resize(1500);
+        expect(sizes()).toEqual(['600px', '900px']);
+      });
+    });
+
+    it('resets to the first sizes of as many panes, once a pane is added', () => {
+      let add!: () => void;
+      function Harness() {
+        const [sizes, setSizes] = React.useState<Sizes>([300, 300]);
+        add = () => act(() => setSizes([200, 200, 200]));
+        return (
+          <Split autoResizers sizes={sizes} onSizesChange={setSizes}>
+            {sizes.map((_, i) => (
+              <Split.Pane key={i}>{i}</Split.Pane>
+            ))}
+          </Split>
+        );
+      }
+      render(<Harness />);
+      add();
+      const { drag, resizers, sizes } = wireThreePanes();
+      drag(0)(50);
+      fireEvent.mouseUp(document);
+      expect(sizes()).toEqual([250, 150, 200]);
+      fireEvent.doubleClick(resizers[0]);
+      expect(sizes()).toEqual([200, 200, 200]);
+    });
+
+    it('resets a pane to a first size at which it is collapsed', () => {
+      const { drag, resizers, panes, sizes } = setupControlled({
+        initial: [48, 352, 200],
+        accept: (next) => next,
+        paneProps: { initialWidth: undefined, collapsible: true, collapsedSize: 48 },
+      });
+      drag(0)(100);
+      fireEvent.mouseUp(document);
+      expect(sizes()).toEqual([148, 252, 200]);
+      expect(panes[0]).not.toHaveAttribute('data-collapsed');
+      fireEvent.doubleClick(resizers[0]);
+      expect(sizes()).toEqual([48, 352, 200]);
+      expect(panes[0]).toHaveAttribute('data-collapsed');
     });
 
     it('resets a pane without an initial size to the first controlled one', () => {

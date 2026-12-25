@@ -40,8 +40,15 @@ export interface SplitPaneInternals {
   /**
    * Gives the pane a size from outside a drag, a number in pixels or a string with a CSS unit,
    * within its min and max. A collapsible pane collapses at its `collapsedSize` or below it.
+   * With a `ratio` the pane takes that share of the container instead, and goes on following it.
    */
-  applySize: (size: number | string) => void;
+  applySize: (size: number | string, ratio?: number | null) => void;
+
+  /** The pane's share of the container, `null` when it does not follow the container */
+  getRatio: () => number | null;
+
+  /** Writes the measured `size` of a pane flexbox has shrunk below the one it was given */
+  settleSize: (size: number) => void;
 
   /**
    * Has a container resize scale the pane from the size it has now, if the pane follows the
