@@ -549,6 +549,13 @@ function Demo() {
 
 As in a controlled input, the state decides: if `sizes` stays as it was after `onSizesChange`, the panes go back to it. A double-click still resets to `initialWidth` / `initialHeight`, or to the first `sizes` for a pane without them, and a size at or below `collapsedSize` collapses a [collapsible](#collapsible-panes) pane. A `grow` pane takes the space the others leave, whatever its entry says.
 
+A pane that follows the container, because you gave it a percentage or because it was dragged, goes on following it when you hand back the pixels `onSizesChange` reported: at once, later or from an undo. Pixels of your own stay as they are. To store a layout across visits, or for a window of another size, save shares instead of pixels:
+
+```tsx
+const total = sizes.reduce((sum, size) => sum + size, 0);
+const shares = sizes.map((size) => `${(100 * size) / total}%`);
+```
+
 During a drag `Split` writes the sizes straight to the panes, with no React render. To follow the pointer, use `onSizesChanging`, called at every move:
 
 ```tsx
