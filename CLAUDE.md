@@ -50,6 +50,15 @@ package/src/
 │   ├── snap.ts                  # Snap point helpers (normalize, snap, calculate)
 │   ├── snap.test.ts             # Snap helper unit tests
 │   └── index.ts
+├── engine/                      # Every resize, no React in the first four
+│   ├── move.ts                  # Pure: limits, reach, collapse and redistribution of one move
+│   ├── pane-controller.ts       # One pane: sizes on element.style, collapse state, drag ratio
+│   ├── resizer-controller.ts    # One resizer: pointer, keyboard, double-click, snap, aria values
+│   ├── split-engine.ts          # The split: pane order, direction, changes, controlled sizes
+│   └── use-split-engine.ts      # The hook `Split` and `useSplit` share
+├── use-split/
+│   ├── use-split.ts             # Headless hook, on the same engine and controllers
+│   └── use-split.test.tsx
 ├── Dynamic/
 │   ├── SplitDynamic.tsx         # Helper function to generate Pane+Resizer from config
 │   └── index.ts
@@ -67,9 +76,9 @@ Rollup bundles to dual ESM (`dist/esm/`) and CJS (`dist/cjs/`) with `'use client
 
 ### Components
 
-- **Split** (`Split.tsx`) — Factory component that manages orientation (vertical/horizontal, supports responsive breakpoints). Provides `SplitContextProvider` to cascade resizer props to all child resizers.
+- **Split** (`Split.tsx`) — Factory component that manages orientation (vertical/horizontal, supports responsive breakpoints). Provides `SplitContextProvider` to cascade resizer props to all child resizers. `sizes` / `onSizesChange` control it, `splitRef` drives it, `redistribute` moves the panes past the neighbour.
 - **Split.Pane** (`package/src/Pane/SplitPane.tsx`) — Pane with sizing constraints (`initialWidth/Height`, `min/max`, `grow`). Exposes imperative handlers via ref (`resetInitialSize`, `getMinWidth`, etc.): the ref receives one `SplitPaneHandlers` object for the pane's lifetime, not the DOM element, which is its `splitPane`. `Split` reaches the pane through the private `__splitRef` prop, never `ref`, so the consumer's ref survives.
-- **Split.Resizer** (`package/src/Resizer/SplitResizer.tsx`) — Draggable/keyboard-navigable divider with 7 variants: `default`, `filled`, `outline`, `transparent`, `gradient`, `dotted`, `dashed`. Inherits props from parent Split context but can override per-instance. Keyboard: arrows move by `step` (default 8), Shift+arrows by `shiftStep` (default 64); a double-click fires `onDoubleClick`.
+- **Split.Resizer** (`package/src/Resizer/SplitResizer.tsx`) — Draggable/keyboard-navigable divider with 7 variants: `default`, `filled`, `outline`, `transparent`, `gradient`, `dotted`, `dashed`. Inherits props from parent Split context but can override per-instance. `role="separator"` on a `<button>`. Keyboard: arrows move by `step` (default 8), Shift+arrows by `shiftStep` (default 64), Home and End to the limits; a double-click fires `onDoubleClick`.
 - **Split.Dynamic** (`package/src/Dynamic/SplitDynamic.tsx`) — Helper function (not a component) that generates Pane+Resizer arrays from a `PaneConfig[]` array.
 
 ### Key Patterns
@@ -79,6 +88,9 @@ Rollup bundles to dual ESM (`dist/esm/`) and CJS (`dist/cjs/`) with `'use client
 3. **Responsive Orientation** (`package/src/hooks/use-split-resizer-orientation.ts`) — `orientation` accepts a string or Mantine breakpoint object: `{ base: 'horizontal', sm: 'vertical' }`; the default is `'vertical'`.
 4. **Dynamic Panes** — When conditionally rendering panes, always use unique `key` props on both Pane and Resizer elements: build the element array (or `flatMap`) with a key on every element, or generate it with `Split.Dynamic`. `AnotherConditionalRender` and `ImprovedConditionalRender` in `package/src/Split.story.tsx` are the worked examples.
 5. **CSS Variables** — Follow the pattern `--split-{component}-{property}` (e.g., `--split-resizer-size`).
+
+6. **DOM-driven engine** (`package/src/engine/`) — A drag writes `element.style` and never renders. The components and `useSplit` create the controllers once and hand them the latest options in a layout effect (`commit`), so fix a resize there and not in a component. `aria-value*` are written to the DOM too, by `engine.syncAria()`.
+7. **Changes** (`split-engine.ts`) — Whatever changes sizes on the user's behalf runs between `beginChange` and `endChange` (or in `change`): that is what calls `onSizesChange` once and lets a controlled `Split` settle on its `sizes`.
 
 ### Resizer Variants
 

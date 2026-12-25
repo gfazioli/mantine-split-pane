@@ -87,7 +87,7 @@ export const Cap = ({ title, note }) => (
       <Table.Td ta="center"><Yes /></Table.Td>
     </Table.Tr>
     <Table.Tr>
-      <Table.Td><Cap title="Keyboard resizing" note="Both: arrows with step and shiftStep, and Enter to collapse or expand a collapsible pane — core also supports Home / End; in Split, Escape leaves the resizer" /></Table.Td>
+      <Table.Td><Cap title="Keyboard resizing" note="Both: arrows with step and shiftStep, Home / End, and Enter to collapse or expand a collapsible pane — in Split, Escape leaves the resizer" /></Table.Td>
       <Table.Td ta="center"><Yes /></Table.Td>
       <Table.Td ta="center"><Yes /></Table.Td>
     </Table.Tr>
@@ -97,7 +97,7 @@ export const Cap = ({ title, note }) => (
       <Table.Td ta="center"><Yes /></Table.Td>
     </Table.Tr>
     <Table.Tr>
-      <Table.Td><Cap title="Imperative API via ref" note="Split: per-pane handlers (reset, size getters, collapse, expand) — core: whole-splitter splitterRef (sizes, collapse, expand)" /></Table.Td>
+      <Table.Td><Cap title="Imperative API via ref" note="Split: splitRef for the whole split (sizes, reset, collapse, expand) and a ref on each pane — core: splitterRef for the whole splitter (sizes, collapse, expand)" /></Table.Td>
       <Table.Td ta="center"><Yes /></Table.Td>
       <Table.Td ta="center"><Yes /></Table.Td>
     </Table.Tr>
@@ -117,34 +117,34 @@ export const Cap = ({ title, note }) => (
       <Table.Td ta="center"><Yes /></Table.Td>
     </Table.Tr>
     <Table.Tr>
-      <Table.Td><Cap title="Controlled sizes" note="sizes and onSizeChange props for state-driven layouts — Split is uncontrolled, DOM-driven" /></Table.Td>
-      <Table.Td ta="center"><No /></Table.Td>
+      <Table.Td><Cap title="Controlled sizes" note="Split: sizes in px, %, rem or em, onSizesChange when a change ends and onSizesChanging while a drag moves — core: sizes and onSizeChange, called on every move" /></Table.Td>
+      <Table.Td ta="center"><Yes /></Table.Td>
       <Table.Td ta="center"><Yes /></Table.Td>
     </Table.Tr>
     <Table.Tr>
-      <Table.Td><Cap title="Space redistribution strategies" note="nearest, equal or a custom function across non-adjacent panes" /></Table.Td>
-      <Table.Td ta="center"><No /></Table.Td>
+      <Table.Td><Cap title="Space redistribution strategies" note="Both: nearest, equal or a custom function across non-adjacent panes" /></Table.Td>
+      <Table.Td ta="center"><Yes /></Table.Td>
       <Table.Td ta="center"><Yes /></Table.Td>
     </Table.Tr>
     <Table.Tr>
-      <Table.Td><Cap title="Screen-reader semantics" note="WAI-ARIA separator pattern: role, aria-orientation, aria-valuenow / min / max — Split's resizer exposes an aria-label only" /></Table.Td>
-      <Table.Td ta="center"><No /></Table.Td>
+      <Table.Td><Cap title="Screen-reader semantics" note="Both: the WAI-ARIA separator pattern, with role, aria-orientation and aria-valuenow / min / max — Split adds aria-controls" /></Table.Td>
+      <Table.Td ta="center"><Yes /></Table.Td>
       <Table.Td ta="center"><Yes /></Table.Td>
     </Table.Tr>
     <Table.Tr>
-      <Table.Td><Cap title="RTL support" note="Honors DirectionProvider: drag and arrow keys invert in right-to-left layouts" /></Table.Td>
-      <Table.Td ta="center"><No /></Table.Td>
+      <Table.Td><Cap title="RTL support" note="Both follow DirectionProvider: drag and arrow keys invert in right-to-left layouts — Split also follows a dir attribute on any element around it" /></Table.Td>
+      <Table.Td ta="center"><Yes /></Table.Td>
       <Table.Td ta="center"><Yes /></Table.Td>
     </Table.Tr>
     <Table.Tr>
-      <Table.Td><Cap title="Headless hook" note="use-splitter for fully custom UIs" /></Table.Td>
-      <Table.Td ta="center"><No /></Table.Td>
+      <Table.Td><Cap title="Headless hook" note="Split: useSplit, with CSS units, snap points and no render while a drag moves — core: use-splitter" /></Table.Td>
+      <Table.Td ta="center"><Yes /></Table.Td>
       <Table.Td ta="center"><Yes /></Table.Td>
     </Table.Tr>
   </Table.Tbody>
 </Table>
 
-**When to use which.** Reach for the core `Splitter` when you need a simple proportional layout with first-party support — especially if controlled sizes, space redistribution or a headless hook matter to you. Reach for `Split` when the resizer look and feel is part of your design (variants, gradients, knobs, custom content), when you need snap points or responsive breakpoint-driven layouts, or when panes are generated dynamically from configuration.
+**When to use which.** Reach for the core `Splitter` when you need a simple proportional layout with first-party support. Reach for `Split` when the resizer look and feel is part of your design (variants, gradients, knobs, custom content), when you need snap points, sizes in CSS units or responsive breakpoint-driven layouts, or when panes are generated dynamically from configuration.
 
 ## Usage
 
@@ -532,6 +532,50 @@ function Demo() {
 }
 ```
 
+## Controlled sizes
+
+`Split` keeps its own sizes unless you pass `sizes`, one per pane in order: numbers in pixels or strings with a CSS unit (`px`, `%`, `rem`, `em`). They stand in for `initialWidth` / `initialHeight`, and stay within each pane's min and max. Presets, undo, a layout in the URL or in a store all come down to one state.
+
+`onSizesChange` receives the size of every pane in pixels **once, when a change ends**: a drag, a key, a double-click, a collapse or an expansion. It works without `sizes` too, and it stays quiet when only the container resizes.
+
+<Demo data={demos.sizes} />
+
+As in a controlled input, the state decides: if `sizes` stays as it was after `onSizesChange`, the panes go back to it. A double-click still resets to `initialWidth` / `initialHeight`, and a size at or below `collapsedSize` collapses a [collapsible](#collapsible-panes) pane. A `grow` pane takes the space the others leave, whatever its entry says.
+
+During a drag `Split` writes the sizes straight to the panes, with no React render. To follow the pointer, use `onSizesChanging`, called at every move:
+
+```tsx
+<Split sizes={sizes} onSizesChange={setSizes} onSizesChanging={updateRuler}>
+  {/* ... */}
+</Split>
+```
+
+### splitRef
+
+`splitRef` receives the handlers of the whole split, controlled or not. A `ref` on a pane still gives [the pane's own](#imperative-handle).
+
+```tsx
+import { Split, type SplitHandlers } from '@gfazioli/mantine-split-pane';
+import { useRef } from 'react';
+
+function Demo() {
+  const splitRef = useRef<SplitHandlers>(null);
+
+  return (
+    <>
+      <button onClick={() => splitRef.current?.setSizes([200, '50%'])}>Wide editor</button>
+      <button onClick={() => splitRef.current?.resetAll()}>Reset</button>
+      <Split splitRef={splitRef}>{/* ... */}</Split>
+    </>
+  );
+}
+```
+
+- `getSizes()`: the size of every pane in pixels
+- `setSizes(sizes)`: new sizes in any CSS unit; a pane whose entry is `undefined` keeps its own
+- `resetAll()`: every pane back to its initial size
+- `collapse(index)`, `expand(index)`, `toggleCollapse(index)`: for the [collapsible](#collapsible-panes) pane at that index
+
 ## Reset with Double Click
 
 You can reset the size of the panes by double-clicking on the separator. The two adjacent panes snap back to their `initialWidth` / `initialHeight` values, and the pane's internal "has been dragged" tracking is cleared so the reset persists across subsequent container resizes.
@@ -674,6 +718,8 @@ Try to change the layout and refresh the page to see the layout restored.
 
 As [previously explained](#onresizestart-onresizing-and-onresizeend-events), you can choose to use events from either the `Split.Pane` or the `Split.Resizer`. Here, the code uses events from the `Split.Pane`, but you can easily use events from the `Split.Resizer` and decide to store a specific pane or both panels.
 
+To store the whole layout at once, keep it in [controlled sizes](#controlled-sizes): `onSizesChange` hands you every pane, after a drag and after a key press alike.
+
 ## Split.Dynamic
 
 Starting from version 2.7, the `Split.Dynamic` helper function provides a declarative way to create dynamic layouts using a configuration array. This is particularly useful when you need to manage panes programmatically, show/hide panes conditionally, or build complex layouts with dynamic content.
@@ -720,6 +766,63 @@ You can combine `Split.Dynamic` with state management to create fully dynamic la
 > }
 > ```
 
+## useSplit hook
+
+`useSplit` is the engine of `Split` without its markup, for a layout whose elements and look are all yours. It gives you the props for the container, the panes and the resizers; dragging, the keyboard, snap points, collapsible panes, redistribution, right-to-left layouts and the separator semantics come with them.
+
+<Demo data={demos.headless} />
+
+The container is a flex container of yours: a row for `orientation="vertical"` (the default), a column for `"horizontal"`. Give each resizer a size and a look; `data-snapping` and `data-disabled` on the resizers and `data-collapsed` on the panes are there for your styles. Spread the getters before your own props, and merge `style` if you add one.
+
+`sizes` is measured and follows when a change ends, so a drag does not render your component either. For each move, use `onSizesChanging` or `getSizes()`.
+
+```tsx
+const {
+  ref, // for the container
+  getPaneProps, // ({ index }) => props for the pane
+  getResizerProps, // ({ index }) => props for the resizer after that pane
+  sizes, // number[], in pixels
+  collapsed, // boolean[]
+  getSizes, setSizes, reset, collapse, expand, toggleCollapse,
+} = useSplit({
+  panes: [
+    {
+      id: 'files', // keeps the pane's size when panes come, go or change place
+      initialSize: 200, // like min and max: a number in pixels, or px, %, rem, em
+      min: 120,
+      max: '50%',
+      grow: false,
+      collapsible: true, // with collapseThreshold, collapsedSize, collapseOnDoubleClick
+    },
+    { id: 'code', grow: true },
+  ],
+  orientation: 'vertical',
+  redistribute: 'none',
+
+  // Controlled sizes, as in Split
+  sizes: undefined,
+  onSizesChange: (sizes) => {},
+  onSizesChanging: (sizes) => {},
+
+  // Every resizer, and then single ones by index
+  step: 8,
+  shiftStep: 64,
+  snapPoints: ['50%'],
+  snapTolerance: 10,
+  snapFrom: 'before',
+  disabled: false,
+  resizers: [{ step: 16 }],
+
+  onResizeStart: (resizerIndex) => {},
+  onResizing: (resizerIndex, sizes) => {},
+  onResizeEnd: (resizerIndex, sizes) => {},
+  onCollapseChange: (paneIndex, collapsed) => {},
+  onSnap: (resizerIndex, point) => {},
+});
+```
+
+The options take plain values, not breakpoint maps: resolve those with Mantine's `useMatches`.
+
 ## Right-to-left layouts
 
 `Split` follows the reading direction: in a right-to-left layout the first pane is on the right, dragging and the <Kbd>◀︎</Kbd> <Kbd>▶︎</Kbd> keys move the resizer the way they point, and `snapFrom="before"` still means the first of the two panes in reading order.
@@ -730,12 +833,17 @@ There is nothing to set. The direction is the one the browser computes for the s
 
 ## Accessibility
 
-You may also use the Keyboard to navigate through the panes. Use the `Tab` key to navigate through the resizer and the <Kbd>Arrow</Kbd> keys to resize the panes. You may use <Kbd>◀︎</Kbd> <Kbd>▶︎</Kbd> for horizontal panes and <Kbd>▼</Kbd> <Kbd>▲</Kbd> for vertical panes.
+Each resizer is a [window splitter](https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/): a focusable `separator` that announces its orientation, the pane before it (`aria-controls`) and that pane's share of the split, with the lowest and the highest it can reach (`aria-valuenow`, `aria-valuemin`, `aria-valuemax`, in percent). Name it with `aria-label` when "Resize" is not enough, as in `<Split.Resizer aria-label="Resize the sidebar" />`.
 
-By default, the `Arrow` keys will resize the panes by `8` pixel, but you can change this value using the `step` prop.
-Keeping the <Kbd>SHIFT</Kbd> key pressed while using the `Arrow` keys will resize the panes by `64` pixel, but you can change this value using the `shiftStep` prop.
+Use the <Kbd>Tab</Kbd> key to reach a resizer, then:
 
-Press <Kbd>Enter</Kbd> on a resizer next to a [collapsible pane](#collapsible-panes) to collapse it or expand it back, and <Kbd>Esc</Kbd> to leave the resizer. A [disabled resizer](#disabled-resizer) is out of the tab order.
+- <Kbd>◀︎</Kbd> <Kbd>▶︎</Kbd> for panes side by side, or <Kbd>▲</Kbd> <Kbd>▼</Kbd> for stacked ones, move it by `step`, `8` pixels by default
+- <Kbd>Shift</Kbd> with an arrow moves it by `shiftStep`, `64` pixels by default
+- <Kbd>Home</Kbd> and <Kbd>End</Kbd> take the pane before it to the smallest and the largest size it can reach, counting the limits of its neighbours
+- <Kbd>Enter</Kbd> collapses a [collapsible pane](#collapsible-panes) next to it, or expands it back
+- <Kbd>Esc</Kbd> leaves it
+
+A [disabled resizer](#disabled-resizer) is out of the tab order.
 
 <Demo data={demos.accessibility} />
 

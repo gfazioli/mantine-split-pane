@@ -53,7 +53,11 @@ It requires **Mantine 9.x** and **React 19**.
 - `Split.Dynamic` helper to generate panes from a configuration array
 - Resize lifecycle events (`onResizeStart`, `onResizing`, `onResizeEnd`) on both pane and resizer — fired on drag, keyboard resize, and double-click reset
 - Custom content inside `Split.Resizer` for drag-affordance icons, labels, or fully bespoke handles
-- Keyboard accessible: focusable resizer with configurable `step` and `shiftStep`
+- Controlled sizes: `sizes`, `onSizesChange` when a change ends and `onSizesChanging` during a drag, plus `splitRef` to read, set and reset the whole split
+- Space redistribution: a resizer can borrow from the panes past its neighbour (`redistribute`: `nearest`, `equal` or your own function)
+- Accessible: each resizer is a WAI-ARIA separator with its value, moved by the arrows (`step`, `shiftStep`), Home and End
+- Right-to-left layouts, from `DirectionProvider` or a `dir` attribute
+- `useSplit` hook: the same engine for a layout and markup of your own
 - Container resize tracking with drag ratio preservation
 
 ## Split vs Mantine core Splitter
@@ -66,7 +70,7 @@ Since v9.3, Mantine core ships its own [Splitter](https://mantine.dev/core/split
 - **Responsive everything** — orientation, pane sizes, min/max and snap points accept Mantine breakpoint maps; core's orientation and sizes are plain values
 - **Config-driven layouts** — `Split.Dynamic` generates panes and resizers from a `PaneConfig[]` array
 
-Core's Splitter shines for simple proportional layouts and ships controlled sizes plus the headless `use-splitter` hook. See the full comparison in the [documentation](https://gfazioli.github.io/mantine-split-pane/).
+Core's Splitter shines for simple proportional layouts with first-party support. Both have controlled sizes, space redistribution, separator semantics, right-to-left support and a headless hook. See the full comparison in the [documentation](https://gfazioli.github.io/mantine-split-pane/).
 
 ## Installation
 
