@@ -70,7 +70,7 @@ export interface ResizerController {
     onMouseDown: (event: React.MouseEvent<HTMLElement>) => void;
     onTouchStart: (event: React.TouchEvent<HTMLElement>) => void;
     onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => void;
-    onDoubleClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
+    onDoubleClick: (event: React.MouseEvent<HTMLElement>) => void;
   };
 }
 
@@ -197,7 +197,7 @@ export function createResizerController(
   };
 
   /**
-   * Hands the panes their next sizes: reports them, then writes them to the DOM. The two panes
+   * Hands the panes their next sizes: writes them to the DOM, then reports them. The two panes
    * around the resizer always hear about it, the others when their size changes.
    */
   const applySizes = (
@@ -217,6 +217,10 @@ export function createResizerController(
       .filter(({ pane, size, adjacent }) => adjacent || Math.abs(size - pane.size) > 0.01);
     const [before, after] = moves.filter(({ adjacent }) => adjacent);
 
+    moves.forEach(({ pane, size }) => {
+      pane.element.style[axis] = `${size}px`;
+    });
+
     moves.forEach(({ pane, adjacent, reported }) => {
       if (mode === 'pointer' && !adjacent && !borrowedFrom.has(pane.handle)) {
         borrowedFrom.add(pane.handle);
@@ -226,10 +230,6 @@ export function createResizerController(
     });
 
     options.onResizing?.({ beforePane: before.reported, afterPane: after.reported });
-
-    moves.forEach(({ pane, size }) => {
-      pane.element.style[axis] = `${size}px`;
-    });
 
     moves.forEach(({ pane, collapsed }) => {
       const startSize = mode === 'pointer' ? dragStart.get(pane.handle)?.size : undefined;
@@ -674,9 +674,11 @@ export function createResizerController(
    * set to `collapseOnDoubleClick`, then fires the `onDoubleClick` callback.
    * A disabled resizer only fires the callback.
    *
-   * @param event - The originating double-click mouse event
+   * @param doubleClick - The originating double-click mouse event
    */
-  const handleDoubleClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+  const handleDoubleClick = (doubleClick: React.MouseEvent<HTMLElement>) => {
+    // The handlers it reaches are typed for `Split.Resizer`, a button; the hook's can be any element
+    const event = doubleClick as React.MouseEvent<HTMLButtonElement>;
     event.preventDefault();
     event.stopPropagation();
 

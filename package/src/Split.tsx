@@ -8,22 +8,12 @@ import {
   useProps,
   useStyles,
 } from '@mantine/core';
-import { useIsomorphicEffect, useMergedRef, useResizeObserver } from '@mantine/hooks';
-import React, {
-  cloneElement,
-  isValidElement,
-  useImperativeHandle,
-  useMemo,
-  useReducer,
-  useState,
-} from 'react';
+import { useMergedRef } from '@mantine/hooks';
+import React, { cloneElement, isValidElement, useImperativeHandle, useMemo } from 'react';
 import { SplitDynamic } from './Dynamic';
 import type { SplitRedistribute } from './engine/move';
-import {
-  createSplitEngine,
-  type SplitEngineOptions,
-  type SplitHandlers,
-} from './engine/split-engine';
+import type { SplitHandlers } from './engine/split-engine';
+import { useControlledSizes, useSplitEngine } from './engine/use-split-engine';
 import { useResponsiveValue } from './hooks/use-responsive-value';
 import { useSplitResizerOrientation } from './hooks/use-split-resizer-orientation';
 import { SplitPane, type SplitPaneHandlers } from './Pane/SplitPane';
@@ -182,19 +172,6 @@ export const Split = factory<SplitFactory>((_props) => {
   const resolvedSpacing = useResponsiveValue(spacing) ?? splitPaneResizerDefaultProps.spacing;
   const resolvedKnobSize = useResponsiveValue(knobSize) ?? splitPaneResizerDefaultProps.knobSize;
 
-  const [resizeObserverRef, containerRect] = useResizeObserver();
-  const [containerSize, setContainerSize] = useState<{ width: number; height: number }>({
-    width: 0,
-    height: 0,
-  });
-
-  // Update containerSize when the ResizeObserver reports a change
-  React.useEffect(() => {
-    if (containerRect.width > 0 || containerRect.height > 0) {
-      setContainerSize({ width: containerRect.width, height: containerRect.height });
-    }
-  }, [containerRect.width, containerRect.height]);
-
   const getStyles = useStyles<SplitFactory>({
     name: 'Split',
     props,
@@ -291,33 +268,17 @@ export const Split = factory<SplitFactory>((_props) => {
     }) ?? []) as React.ReactNode[];
   }
 
-  const [settleCount, settle] = useReducer((count: number) => count + 1, 0);
-  const engineOptions: SplitEngineOptions = {
+  const { engine, containerRef, containerSize, settleCount } = useSplitEngine({
     orientation,
     redistribute,
     getPanes: () => paneRefs.map((paneRef) => paneRef.current),
     sizes,
     onSizesChange,
     onSizesChanging,
-    onSettle: settle,
-  };
-  const [engine] = useState(() => createSplitEngine(engineOptions));
+  });
+  const mergedRef = useMergedRef(ref as React.Ref<HTMLDivElement>, containerRef);
 
-  // Merge the external forwarded ref with the ResizeObserver ref and the engine's
-  const mergedRef = useMergedRef(
-    ref as React.Ref<HTMLDivElement>,
-    resizeObserverRef,
-    engine.setContainer
-  );
-
-  useIsomorphicEffect(() => engine.commit(engineOptions));
-
-  // The key, not the array: `sizes={[300, 500]}` is a new one on every render
-  const sizesKey = sizes && JSON.stringify(sizes);
-  useIsomorphicEffect(
-    () => engine.applyControlledSizes(),
-    [engine, sizesKey, settleCount, childrenCount]
-  );
+  useControlledSizes(engine, sizes, settleCount, childrenCount);
 
   useImperativeHandle(splitRef, () => engine.handlers, [engine]);
 

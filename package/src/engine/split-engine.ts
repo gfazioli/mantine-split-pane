@@ -29,6 +29,9 @@ export interface SplitEngineOptions {
 
   /** Renders the split again after a change to a controlled one, to settle it on its `sizes` */
   onSettle?: () => void;
+
+  /** Hears every change of the sizes, once it ends */
+  onChanged?: () => void;
 }
 
 /** Imperative handlers for the whole split, received by `splitRef` */
@@ -166,7 +169,13 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
       .filter((pane) => pane !== null);
   };
 
-  const getSizes = () => readPanes().map((pane) => pane.size);
+  /** By position: a pane that is not mounted counts as `0`, so the others keep their index */
+  const getSizes = () => {
+    const axis = getSplitAxis(options.orientation);
+    return options
+      .getPanes()
+      .map((handle) => handle?.splitPane?.getBoundingClientRect()[axis] ?? 0);
+  };
 
   const getControlledKey = () => options.sizes && JSON.stringify(options.sizes);
 
@@ -191,7 +200,7 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
 
     if (depth === 1) {
       const panes = readPanes();
-      lastReported = panes.map((pane) => pane.size);
+      lastReported = getSizes();
       change = {
         sizes: lastReported,
         controlled: getControlledKey(),
@@ -221,6 +230,7 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
 
     if (changed) {
       options.onSizesChange?.(sizes);
+      options.onChanged?.();
     }
 
     // Like a React input: the parent has had its say, and the next render settles the panes on
@@ -240,11 +250,19 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
     }
   };
 
+  const applySizes = (sizes: Array<PaneSize | undefined>) =>
+    options.getPanes().forEach((handle, index) => {
+      const size = sizes[index];
+      if (size !== undefined && size !== null) {
+        getPaneInternals(handle)?.applySize(size);
+      }
+    });
+
   /** Changes the panes in one step, and tells the ones that changed as a drag does */
-  const changePanes = (run: (panes: PaneState[]) => void) =>
+  const changePanes = (run: () => void) =>
     runChange(() => {
       const before = readPanes();
-      run(before);
+      run();
 
       const axis = getSplitAxis(options.orientation);
       before.forEach(({ handle, element, size }) => {
@@ -260,15 +278,7 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
   const handlers: SplitHandlers = {
     getSizes,
 
-    setSizes: (sizes) =>
-      changePanes((panes) =>
-        panes.forEach(({ handle }, index) => {
-          const size = sizes[index];
-          if (size !== undefined && size !== null) {
-            getPaneInternals(handle)?.applySize(size);
-          }
-        })
-      ),
+    setSizes: (sizes) => changePanes(() => applySizes(sizes)),
 
     resetAll: () =>
       runChange(() => {
@@ -349,12 +359,7 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
       if (refused) {
         refused.restore.forEach((restore) => restore());
       } else {
-        options.getPanes().forEach((handle, index) => {
-          const size = options.sizes?.[index];
-          if (size !== undefined && size !== null) {
-            getPaneInternals(handle)?.applySize(size);
-          }
-        });
+        applySizes(options.sizes);
       }
 
       syncAria();
