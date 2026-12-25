@@ -8,12 +8,12 @@ import {
   useProps,
   useStyles,
 } from '@mantine/core';
-import { useMergedRef } from '@mantine/hooks';
+import { useIsomorphicEffect, useMergedRef } from '@mantine/hooks';
 import React, { cloneElement, isValidElement, useImperativeHandle, useMemo } from 'react';
 import { SplitDynamic } from './Dynamic';
 import type { SplitRedistribute } from './engine/move';
 import type { SplitHandlers } from './engine/split-engine';
-import { useControlledSizes, useSplitEngine } from './engine/use-split-engine';
+import { useSplitEngine } from './engine/use-split-engine';
 import { useResponsiveValue } from './hooks/use-responsive-value';
 import { useSplitResizerOrientation } from './hooks/use-split-resizer-orientation';
 import { SplitPane, type SplitPaneHandlers } from './Pane/SplitPane';
@@ -64,8 +64,8 @@ export interface SplitBaseProps extends SplitResizerContextProps {
   /**
    * Controlled sizes along the split axis, one per pane in order: numbers in pixels or strings with
    * a CSS unit, within each pane's min and max. They stand in for `initialWidth` / `initialHeight`,
-   * which a double-click still resets to. A resize that leaves them as they are is undone when it
-   * ends, as in a controlled input.
+   * which a double-click still resets to (or to the first `sizes`, without them). A resize that
+   * leaves them as they are is undone when it ends, as in a controlled input.
    */
   sizes?: Array<number | string>;
 
@@ -268,7 +268,7 @@ export const Split = factory<SplitFactory>((_props) => {
     }) ?? []) as React.ReactNode[];
   }
 
-  const { engine, containerRef, containerSize, settleCount } = useSplitEngine({
+  const { engine, containerRef, containerSize } = useSplitEngine({
     orientation,
     redistribute,
     getPanes: () => paneRefs.map((paneRef) => paneRef.current),
@@ -278,7 +278,7 @@ export const Split = factory<SplitFactory>((_props) => {
   });
   const mergedRef = useMergedRef(ref as React.Ref<HTMLDivElement>, containerRef);
 
-  useControlledSizes(engine, sizes, settleCount, childrenCount);
+  useIsomorphicEffect(() => engine.applyControlledSizes());
 
   useImperativeHandle(splitRef, () => engine.handlers, [engine]);
 

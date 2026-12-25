@@ -9,7 +9,7 @@ import {
 } from '../Pane/pane-internals';
 import type { SPLIT_PANE_SIZE, SplitPaneHandlers } from '../Pane/SplitPane';
 import type { SplitResizerOrientationValue } from '../Resizer/SplitResizer';
-import { getSplitAxis } from './split-engine';
+import { getSplitAxis, type SplitEngine } from './split-engine';
 
 export type SplitAxis = 'width' | 'height';
 
@@ -39,8 +39,8 @@ export interface PaneControllerOptions {
   /** The container's size, `undefined` or zeros until it is measured */
   containerSize?: ContainerSize;
 
-  /** The pane's entry in the split's controlled `sizes`, which stands in for its initial size */
-  getControlledSize?: () => PaneSize | undefined;
+  /** The split: it holds the controlled sizes, and hears about the changes a pane makes itself */
+  engine: SplitEngine;
 
   onResizeStart?: () => void;
   onResizing?: (size: SPLIT_PANE_SIZE) => void;
@@ -82,6 +82,19 @@ function isPercentageValue(size?: PaneSize): boolean {
   return typeof size === 'string' && size.includes('%');
 }
 
+/** The size of an element's content box, as a `ResizeObserver` reports it */
+function getContentSize(element: HTMLElement | null | undefined, axis: SplitAxis) {
+  if (!element) {
+    return 0;
+  }
+
+  const style = window.getComputedStyle(element);
+  const padding = (side: string) => parseFloat(style.getPropertyValue(`padding-${side}`)) || 0;
+  return axis === 'width'
+    ? element.clientWidth - padding('left') - padding('right')
+    : element.clientHeight - padding('top') - padding('bottom');
+}
+
 function withPx(value: PaneSize) {
   return typeof value === 'number' ? `${value}px` : value;
 }
@@ -97,6 +110,11 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
   // The pane's share of the container after a drag: a container resize scales the pane from it.
   // `null` until the pane is dragged, and again once its size comes from elsewhere.
   let dragRatio: number | null = null;
+  // The size the pane was last given from outside a drag: a container resize takes a percentage
+  // again from the new size
+  let declared: PaneSize | undefined;
+  // The first controlled size, where a pane with no initial size of its own resets to
+  let firstControlled: PaneSize | undefined;
   // The previous container size, to detect changes
   let prevContainerSize: ContainerSize | null = null;
   let appliedOrientation = initialOptions.orientation;
@@ -140,12 +158,14 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
     clamp(size, getSizeInPixel(getMin(axis), axis), getSizeInPixel(getMax(axis), axis));
 
   /** The initial size along `axis`: `'auto'` across the split, the current size when none is set */
-  const getInitialSize = (axis: SplitAxis): PaneSize | undefined => {
+  const getInitialSize = (
+    axis: SplitAxis,
+    initial: PaneSize | undefined = getInitial(axis)
+  ): PaneSize | undefined => {
     if (axis !== getAxis()) {
       return 'auto';
     }
 
-    const initial = getInitial(axis);
     const min = getMin(axis);
 
     if (!initial && !min) {
@@ -215,7 +235,8 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
     setCollapsed(false);
 
     const axis = getAxis();
-    element.style[axis] = withPx(getInitialSize(axis) ?? 'auto');
+    declared = getInitial(axis) ?? firstControlled;
+    element.style[axis] = withPx(getInitialSize(axis, declared) ?? 'auto');
   };
 
   /**
@@ -247,22 +268,42 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
     const collapses = !!collapse && target <= collapse.collapsedSize;
     const current = element.getBoundingClientRect()[axis];
 
+    declared = size;
     dragRatio = null;
     setCollapsed(collapses, collapses && current > collapse.collapsedSize ? current : undefined);
     element.style[axis] = `${collapses ? collapse.collapsedSize : clampToLimits(target, axis)}px`;
   };
 
+  /** Stores the pane's share of the container, so it survives a container resize */
+  const storeDragRatio = () => {
+    const axis = getAxis();
+    // The observer has not reported the container yet when a layout is restored on mount
+    const containerPx =
+      options.containerSize?.[axis] || getContentSize(element?.parentElement, axis);
+
+    if (element && containerPx > 0) {
+      dragRatio = element.getBoundingClientRect()[axis] / containerPx;
+    }
+  };
+
+  const keepRatio = () => {
+    if (dragRatio !== null || isPercentageValue(declared)) {
+      storeDragRatio();
+    }
+  };
+
   const applySize = (size: PaneSize) => {
     const axis = getAxis();
 
-    // The size the pane already has, handed back in pixels after a drag: the pane keeps the ratio
-    // the drag left, so it goes on following the container
+    // The size the pane already has, handed back in pixels after a change: a pane that follows the
+    // container goes on following it
     if (
       element &&
       typeof size === 'number' &&
       Number.isFinite(parseFloat(element.style[axis])) &&
       Math.abs(element.getBoundingClientRect()[axis] - size) < 0.5
     ) {
+      keepRatio();
       return;
     }
 
@@ -276,6 +317,7 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
       collapsed,
       preCollapseSize,
       dragRatio,
+      declared,
     };
 
     return () => {
@@ -286,24 +328,15 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
       setCollapsed(before.collapsed);
       element.style.width = before.width;
       element.style.height = before.height;
-      ({ preCollapseSize, dragRatio } = before);
+      ({ preCollapseSize, dragRatio, declared } = before);
     };
-  };
-
-  /** Stores the pane's share of the container, so it survives a container resize */
-  const storeDragRatio = () => {
-    const axis = getAxis();
-    const containerPx = options.containerSize?.[axis] ?? 0;
-
-    if (element && containerPx > 0) {
-      dragRatio = element.getBoundingClientRect()[axis] / containerPx;
-    }
   };
 
   const internals: SplitPaneInternals = {
     getCollapse,
     setCollapsed,
     applySize,
+    keepRatio,
     reset,
     capture,
     resizers: {},
@@ -321,7 +354,7 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
     get splitPane() {
       return element ?? undefined;
     },
-    resetInitialSize,
+    resetInitialSize: (event) => options.engine.change(() => resetInitialSize(event)),
     getMinWidth: () => getSizeInPixel(options.minWidth, 'width'),
     getMinHeight: () => getSizeInPixel(options.minHeight, 'height'),
     getMaxWidth: () => getSizeInPixel(options.maxWidth, 'width'),
@@ -372,14 +405,16 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
       }
 
       const axis = getAxis();
-      const controlledSize = options.getControlledSize?.();
+      const controlledSize = options.engine.getControlledSize(handle);
 
       if (controlledSize !== undefined) {
+        firstControlled ??= controlledSize;
         element.style[axis === 'width' ? 'height' : 'width'] = 'auto';
         writeSize(controlledSize);
         return;
       }
 
+      declared = getInitial(axis);
       const width = getInitialSize('width');
       const height = getInitialSize('height');
 
@@ -460,8 +495,6 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
       if (options.grow) {
         return;
       }
-
-      const declared = options.getControlledSize?.() ?? getInitial(axis);
 
       if (dragRatio !== null) {
         // Preserve the drag ratio

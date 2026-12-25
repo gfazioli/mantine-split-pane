@@ -10,11 +10,7 @@ import {
 } from '@mantine/core';
 import { useDidUpdate, useIsomorphicEffect } from '@mantine/hooks';
 import React, { useEffect, useId, useImperativeHandle, useState } from 'react';
-import {
-  createPaneController,
-  type PaneController,
-  type PaneControllerOptions,
-} from '../engine/pane-controller';
+import { createPaneController, type PaneControllerOptions } from '../engine/pane-controller';
 import { useResponsiveValue } from '../hooks/use-responsive-value';
 import { SplitResizerVariant } from '../Resizer/SplitResizer';
 import { useSplitContext } from '../Split.context';
@@ -256,7 +252,7 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     collapsedSize,
     collapseOnDoubleClick,
     containerSize: ctx.containerSize,
-    getControlledSize: () => ctx.engine.getControlledSize(controller.handle),
+    engine: ctx.engine,
     onResizeStart,
     onResizing,
     onResizeEnd,
@@ -264,9 +260,7 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     onCollapseChange,
     onCollapsedRender: setCollapsed,
   };
-  const [controller]: [PaneController, unknown] = useState(() =>
-    createPaneController(controllerOptions)
-  );
+  const [controller] = useState(() => createPaneController(controllerOptions));
 
   useIsomorphicEffect(() => controller.commit(controllerOptions));
 

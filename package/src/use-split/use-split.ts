@@ -15,7 +15,7 @@ import {
   type ResizerControllerOptions,
 } from '../engine/resizer-controller';
 import type { SplitHandlers } from '../engine/split-engine';
-import { useControlledSizes, useSplitEngine } from '../engine/use-split-engine';
+import { useSplitEngine } from '../engine/use-split-engine';
 import { normalizeSnapPoints, type SnapPointValue, type SnapReference } from '../Resizer/snap';
 import type { SplitResizerOrientationValue } from '../Resizer/SplitResizer';
 
@@ -204,7 +204,7 @@ export function useSplit(options: UseSplitOptions): UseSplitReturnValue {
 
   const getHandle = (index: number) => entries.get(keysRef.current[index])?.pane.handle;
 
-  const { engine, containerRef, containerSize, settleCount } = useSplitEngine({
+  const { engine, containerRef, containerSize } = useSplitEngine({
     orientation,
     redistribute: options.redistribute,
     getPanes: () => keysRef.current.map((_, index) => getHandle(index)),
@@ -251,7 +251,7 @@ export function useSplit(options: UseSplitOptions): UseSplitReturnValue {
       collapsedSize: pane.collapsedSize,
       collapseOnDoubleClick: pane.collapseOnDoubleClick,
       containerSize,
-      getControlledSize: () => engine.getControlledSize(entries.get(key)!.pane.handle),
+      engine,
       onCollapseChange: (next) =>
         optionsRef.current.onCollapseChange?.(keysRef.current.indexOf(key), next),
       onCollapsedRender: (next) => {
@@ -359,7 +359,7 @@ export function useSplit(options: UseSplitOptions): UseSplitReturnValue {
     return () => cleanups.forEach((cleanup) => cleanup());
   });
 
-  useControlledSizes(engine, controlledSizes, settleCount, keys.join('\n'));
+  useIsomorphicEffect(() => engine.applyControlledSizes());
 
   // Last, once every pane has its size. A render in the middle of a change waits for its end.
   useIsomorphicEffect(() => {
@@ -379,7 +379,8 @@ export function useSplit(options: UseSplitOptions): UseSplitReturnValue {
 
     return {
       ref: entries.get(key)!.pane.setElement as React.RefCallback<HTMLElement>,
-      id: `${baseId}pane-${key.replace(/\s+/g, '-')}`,
+      // Encoded: an id takes no spaces, and two panes never end up with the same one
+      id: `${baseId}pane-${encodeURIComponent(key)}`,
       // A collapsed pane keeps its collapsed size, even a grow pane
       style: { flex: collapsed ? 'none' : flex, overflow: 'hidden' },
       'data-orientation': orientation,
