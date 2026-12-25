@@ -28,7 +28,7 @@ A `role` you pass to `Split.Resizer` yourself still wins. CSS that selects `butt
 
 <Kbd>Home</Kbd> and <Kbd>End</Kbd> on a focused resizer now resize the panes. They used to scroll the page.
 
-The <Kbd>Arrow</Kbd> keys now leave a snap point: with a `step` shorter than `snapTolerance`, the default, the resizer used to stay on it for good.
+The <Kbd>Arrow</Kbd> keys now leave a snap point: with a `step` shorter than `snapTolerance`, the default, the resizer used to stay on it for good. And a resize made with the keys survives when the container changes size, as a drag does: it used to go back to the last drag, or to the percentage the pane started from.
 
 ### In your snapshots
 
