@@ -38,7 +38,8 @@ export function getExpandSize(pane: PaneCollapse) {
   return Math.max(pane.threshold, pane.collapsedSize + COLLAPSE_HYSTERESIS);
 }
 
-function shouldCollapse(pane: PaneCollapse, rawSize: number, shrinking: boolean) {
+/** Whether a pane ends up collapsed when a move takes it to `rawSize` */
+export function shouldCollapse(pane: PaneCollapse, rawSize: number, shrinking: boolean) {
   // A collapsed pane stays collapsed until it is moved past the size at which it opens
   if (pane.collapsed) {
     return rawSize < getExpandSize(pane);
@@ -92,6 +93,11 @@ function isAtMin(size: number, min: number | undefined) {
   return min !== undefined && size < min + 1;
 }
 
+/** A key that shrinks a collapsible pane already at its minimum collapses it */
+export function keyCollapses(pane: PaneCollapse | undefined, size: number, min?: number) {
+  return !!pane && !pane.collapsed && isAtMin(size, min);
+}
+
 /**
  * A keyboard step starts from the pane's current size, which never goes below its minimum, so a
  * key alone cannot cross the gap between a pane and its threshold: a key that grows a collapsed
@@ -115,11 +121,11 @@ export function getKeyboardDelta({
     return Math.min(delta, afterSize - getExpandSize(after));
   }
 
-  if (before && !before.collapsed && delta < 0 && isAtMin(beforeSize, beforeMin)) {
+  if (before && delta < 0 && keyCollapses(before, beforeSize, beforeMin)) {
     return Math.min(delta, before.collapsedSize - beforeSize);
   }
 
-  if (after && !after.collapsed && delta > 0 && isAtMin(afterSize, afterMin)) {
+  if (after && delta > 0 && keyCollapses(after, afterSize, afterMin)) {
     return Math.max(delta, afterSize - after.collapsedSize);
   }
 

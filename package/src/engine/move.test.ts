@@ -26,6 +26,18 @@ const move = (input: Partial<MoveInput>) =>
 const total = (sizes: number[]) => sizes.reduce((sum, size) => sum + size, 0);
 
 describe('resolveMove', () => {
+  it('moves only the two panes around the resizer with a key that collapses one of them', () => {
+    const collapse = { collapsed: false, threshold: 50, collapsedSize: 0 };
+    const row = [{ size: 300 }, { size: 50, min: 50, collapse }, { size: 300 }];
+    (['none', 'nearest', 'equal'] as const).forEach((redistribute) =>
+      [8, 64].forEach((step) =>
+        expect(
+          move({ panes: row, index: 1, delta: -step, redistribute, keyboard: true })
+        ).toMatchObject({ sizes: [300, 0, 350], collapsedIndex: 1 })
+      )
+    );
+  });
+
   it("stops at the neighbour's minimum without a strategy", () => {
     expect(move({ redistribute: 'none', delta: 150 }).sizes).toEqual([300, 100, 200]);
   });

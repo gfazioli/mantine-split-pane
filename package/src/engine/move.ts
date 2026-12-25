@@ -3,6 +3,8 @@ import {
   getKeyboardDelta,
   resolveCollapse,
   type PaneCollapse,
+  keyCollapses,
+  shouldCollapse,
 } from '../Resizer/collapse';
 import {
   calculateSnappedPaneSizes,
@@ -155,7 +157,10 @@ function distribute(
   const amount = Math.abs(delta);
 
   // A collapsed pane stays collapsed until it is moved past the size at which it opens
-  if (opens && (!allowCollapse || growing.size + amount < getExpandSize(growing.collapse!))) {
+  if (
+    opens &&
+    (!allowCollapse || shouldCollapse(growing.collapse!, growing.size + amount, false))
+  ) {
     return { sizes: unchanged, collapsedIndex: allowCollapse ? grower : undefined };
   }
 
@@ -172,11 +177,7 @@ function distribute(
     openFloors[neighbour] = Math.min(panes[neighbour].size, collapse.collapsedSize);
     sizes[grower] += take(sizes, openFloors, donors, wanted);
 
-    const shrunk = sizes[neighbour] < unchanged[neighbour];
-    if (
-      shrunk &&
-      (sizes[neighbour] < collapse.threshold || sizes[neighbour] <= collapse.collapsedSize)
-    ) {
+    if (shouldCollapse(collapse, sizes[neighbour], sizes[neighbour] < unchanged[neighbour])) {
       // The grower takes all the freed space, past its own max as well
       sizes[grower] += sizes[neighbour] - openFloors[neighbour];
       sizes[neighbour] = openFloors[neighbour];
@@ -306,7 +307,7 @@ function moveWithStrategy(
 
 /** Asks a custom function for the sizes; an answer that is not one size per pane is ignored */
 function moveWithFunction(
-  { panes, index, delta }: MoveInput,
+  { panes, index, delta }: Pick<MoveInput, 'panes' | 'index' | 'delta'>,
   redistribute: SplitRedistributeFn
 ): MoveResult {
   const current = panes.map((pane) => pane.size);
@@ -355,8 +356,9 @@ export function resolveMove(input: MoveInput): MoveResult {
   const next = { ...input, delta: nextDelta };
 
   // A key that collapses the pane next to the resizer moves those two panes only
+  const shrinking = delta < 0 ? before : after;
   const collapsesNeighbour =
-    nextDelta !== delta && !isCollapsed(panes[delta > 0 ? index : index + 1]);
+    keyboard && keyCollapses(shrinking.collapse, shrinking.size, shrinking.min);
 
   return redistribute === 'none' || collapsesNeighbour
     ? moveAdjacent(next)
@@ -383,8 +385,7 @@ export function resolveLimit(
   if (typeof redistribute === 'function') {
     const reach = getReach({ panes, index, redistribute });
     const delta = reach[limit] - before.size;
-    const input = { panes, index, delta, redistribute, snap: { snapPoints: [], snapTolerance: 0 } };
-    return delta === 0 ? current : moveWithFunction(input, redistribute).sizes;
+    return delta === 0 ? current : moveWithFunction({ panes, index, delta }, redistribute).sizes;
   }
 
   if (isCollapsed(before) || isCollapsed(after)) {

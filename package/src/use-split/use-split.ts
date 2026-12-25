@@ -1,4 +1,5 @@
-import { useIsomorphicEffect } from '@mantine/hooks';
+import { filterProps } from '@mantine/core';
+import { shallowEqual, useIsomorphicEffect } from '@mantine/hooks';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import type { SplitRedistribute } from '../engine/move';
 import {
@@ -8,6 +9,8 @@ import {
 } from '../engine/pane-controller';
 import {
   createResizerController,
+  getSeparatorProps,
+  RESIZER_DEFAULTS,
   type ResizerController,
   type ResizerControllerOptions,
 } from '../engine/resizer-controller';
@@ -171,15 +174,12 @@ export interface UseSplitReturnValue {
   toggleCollapse: SplitHandlers['toggleCollapse'];
 }
 
-/** A pane's controller, and the settings its size was last applied with */
-interface PaneEntry {
-  controller: PaneController;
+/** A pane and the resizer after it, and the settings the pane's size was last applied with */
+interface Entry {
+  pane: PaneController;
+  resizer: ResizerController;
   applied?: string;
   element?: HTMLElement;
-}
-
-function same<T>(a: T[], b: T[]) {
-  return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
 /**
@@ -200,11 +200,9 @@ export function useSplit(options: UseSplitOptions): UseSplitReturnValue {
   const keys = panes.map((pane, index) => pane.id ?? String(index));
   const keysRef = useRef(keys);
 
-  // One controller for each pane and resizer, by key; a resizer goes by the pane before it
-  const [paneEntries] = useState(() => new Map<string, PaneEntry>());
-  const [resizerControllers] = useState(() => new Map<string, ResizerController>());
+  const [entries] = useState(() => new Map<string, Entry>());
 
-  const getHandle = (index: number) => paneEntries.get(keysRef.current[index])?.controller.handle;
+  const getHandle = (index: number) => entries.get(keysRef.current[index])?.pane.handle;
 
   const { engine, containerRef, containerSize, settleCount } = useSplitEngine({
     orientation,
@@ -221,7 +219,7 @@ export function useSplit(options: UseSplitOptions): UseSplitReturnValue {
     const next = engine.handlers.getSizes();
 
     // Compared here: React may render once more even for a state that turns out to be the same
-    if (!same(measuredRef.current, next)) {
+    if (!shallowEqual(measuredRef.current, next)) {
       measuredRef.current = next;
       setMeasured(next);
     }
@@ -232,44 +230,34 @@ export function useSplit(options: UseSplitOptions): UseSplitReturnValue {
     key: string,
     present: boolean
   ) =>
-    setKeys((current) =>
-      present
-        ? [...current.filter((other) => other !== key), key]
-        : current.filter((other) => other !== key)
-    );
+    setKeys((current) => {
+      if (current.includes(key) === present) {
+        return current;
+      }
+      return present ? [...current, key] : current.filter((other) => other !== key);
+    });
 
   const getPaneOptions = (index: number): PaneControllerOptions => {
     const pane = panes[index];
     const key = keys[index];
-    const along = (size: number | string | undefined) =>
-      orientation === 'vertical'
-        ? { width: size, height: undefined }
-        : { width: undefined, height: size };
-    const initial = along(pane.initialSize);
-    const min = along(pane.min);
-    const max = along(pane.max);
-
     return {
       orientation,
       grow: pane.grow,
-      initialWidth: initial.width,
-      initialHeight: initial.height,
-      minWidth: min.width,
-      minHeight: min.height,
-      maxWidth: max.width,
-      maxHeight: max.height,
+      ...(orientation === 'vertical'
+        ? { initialWidth: pane.initialSize, minWidth: pane.min, maxWidth: pane.max }
+        : { initialHeight: pane.initialSize, minHeight: pane.min, maxHeight: pane.max }),
       collapsible: pane.collapsible,
       collapseThreshold: pane.collapseThreshold,
       collapsedSize: pane.collapsedSize,
       collapseOnDoubleClick: pane.collapseOnDoubleClick,
       containerSize,
-      getControlledSize: () => optionsRef.current.sizes?.[keysRef.current.indexOf(key)],
+      getControlledSize: () => engine.getControlledSize(entries.get(key)!.pane.handle),
       onCollapseChange: (next) =>
         optionsRef.current.onCollapseChange?.(keysRef.current.indexOf(key), next),
       onCollapsedRender: (next) => {
         // A grow pane leaves the flex layout now, not at the next render: the sizes reported in
         // this same event are measured on the new one
-        const element = paneEntries.get(key)?.controller.handle.splitPane;
+        const element = entries.get(key)?.pane.handle.splitPane;
         if (pane.grow && element) {
           element.style.flex = next ? 'none' : '1';
         }
@@ -285,9 +273,7 @@ export function useSplit(options: UseSplitOptions): UseSplitReturnValue {
     snapPoints: options.snapPoints,
     snapTolerance: options.snapTolerance,
     snapFrom: options.snapFrom,
-    ...Object.fromEntries(
-      Object.entries(resizers?.[index] ?? {}).filter(([, value]) => value !== undefined)
-    ),
+    ...(filterProps(resizers?.[index] ?? {}) as UseSplitResizer),
   });
 
   const getResizerOptions = (index: number): ResizerControllerOptions => {
@@ -299,12 +285,10 @@ export function useSplit(options: UseSplitOptions): UseSplitReturnValue {
       engine,
       orientation,
       disabled: settings.disabled,
-      step: settings.step ?? 8,
-      shiftStep: settings.shiftStep ?? 64,
+      step: settings.step,
+      shiftStep: settings.shiftStep,
       snap: normalizeSnapPoints(settings),
       snapFrom: settings.snapFrom,
-      cursorVertical: 'col-resize',
-      cursorHorizontal: 'row-resize',
       getBefore: () => getHandle(at()),
       getAfter: () => getHandle(at() + 1),
       onResizeStart: () => optionsRef.current.onResizeStart?.(at()),
@@ -317,11 +301,11 @@ export function useSplit(options: UseSplitOptions): UseSplitReturnValue {
 
   // The controllers exist from the first render, for the refs the getters hand out
   keys.forEach((key, index) => {
-    if (!paneEntries.has(key)) {
-      paneEntries.set(key, { controller: createPaneController(getPaneOptions(index)) });
-    }
-    if (!resizerControllers.has(key)) {
-      resizerControllers.set(key, createResizerController(getResizerOptions(index)));
+    if (!entries.has(key)) {
+      entries.set(key, {
+        pane: createPaneController(getPaneOptions(index)),
+        resizer: createResizerController(getResizerOptions(index)),
+      });
     }
   });
 
@@ -330,38 +314,40 @@ export function useSplit(options: UseSplitOptions): UseSplitReturnValue {
     optionsRef.current = options;
     keysRef.current = keys;
 
-    [...paneEntries.keys()]
-      .filter((key) => !keys.includes(key))
-      .forEach((key) => {
-        resizerControllers.get(key)?.endDrag();
-        paneEntries.delete(key);
-        resizerControllers.delete(key);
-      });
-
-    const controllers = keys.slice(0, -1).map((key) => resizerControllers.get(key)!);
-    keys.forEach((key, index) => {
-      paneEntries.get(key)!.controller.commit(getPaneOptions(index));
-      resizerControllers.get(key)!.commit(getResizerOptions(index));
+    entries.forEach(({ resizer }, key) => {
+      if (!keys.includes(key)) {
+        resizer.endDrag();
+        entries.delete(key);
+        setKey(setCollapsedKeys, key, false);
+        setKey(setSnappingKeys, key, false);
+      }
     });
 
+    const current = keys.map((key) => entries.get(key)!);
+    current.forEach(({ pane, resizer }, index) => {
+      pane.commit(getPaneOptions(index));
+      resizer.commit(getResizerOptions(index));
+    });
+
+    const controllers = current.slice(0, -1).map(({ resizer }) => resizer);
     const cleanups = controllers.flatMap((controller) => [
       engine.addResizer(controller),
       controller.link(),
     ]);
 
-    keys.forEach((key, index) => {
-      const entry = paneEntries.get(key)!;
+    current.forEach((entry, index) => {
       const { initialSize, min } = panes[index];
       const applied = JSON.stringify([orientation, initialSize, min]);
-      const element = entry.controller.handle.splitPane;
+      const element = entry.pane.handle.splitPane;
 
       if (entry.applied !== applied || entry.element !== element) {
         entry.applied = applied;
         entry.element = element;
-        entry.controller.applyInitialSizes();
+        entry.pane.applyInitialSizes();
       } else {
-        entry.controller.followCollapsedSize();
+        entry.pane.followCollapsedSize();
       }
+      entry.pane.containerResized();
     });
 
     controllers.forEach((controller, index) => {
@@ -375,23 +361,16 @@ export function useSplit(options: UseSplitOptions): UseSplitReturnValue {
 
   useControlledSizes(engine, controlledSizes, settleCount, keys.join('\n'));
 
+  // Last, once every pane has its size. A render in the middle of a change waits for its end.
   useIsomorphicEffect(() => {
-    keysRef.current.forEach((key) =>
-      paneEntries.get(key)?.controller.containerResized(containerSize)
-    );
-  }, [containerSize, paneEntries]);
-
-  // Last, once every pane has its size
-  useIsomorphicEffect(() => {
-    engine.syncAria();
-    refresh();
+    if (!engine.isChanging()) {
+      engine.syncAria();
+      refresh();
+    }
   });
 
   // A drag cannot outlive the split
-  useEffect(
-    () => () => resizerControllers.forEach((controller) => controller.endDrag()),
-    [resizerControllers]
-  );
+  useEffect(() => () => entries.forEach(({ resizer }) => resizer.endDrag()), [entries]);
 
   const getPaneProps: UseSplitReturnValue['getPaneProps'] = ({ index }) => {
     const key = keys[index];
@@ -399,7 +378,7 @@ export function useSplit(options: UseSplitOptions): UseSplitReturnValue {
     const flex = panes[index].grow ? 1 : 'initial';
 
     return {
-      ref: paneEntries.get(key)!.controller.setElement as React.RefCallback<HTMLElement>,
+      ref: entries.get(key)!.pane.setElement as React.RefCallback<HTMLElement>,
       id: `${baseId}pane-${key.replace(/\s+/g, '-')}`,
       // A collapsed pane keeps its collapsed size, even a grow pane
       style: { flex: collapsed ? 'none' : flex, overflow: 'hidden' },
@@ -410,20 +389,23 @@ export function useSplit(options: UseSplitOptions): UseSplitReturnValue {
 
   const getResizerProps: UseSplitReturnValue['getResizerProps'] = ({ index }) => {
     const key = keys[index];
-    const controller = resizerControllers.get(key)!;
+    const { setElement, handlers } = entries.get(key)!.resizer;
     const disabled = !!getResizerSettings(index).disabled;
 
     return {
-      ref: controller.setElement,
-      role: 'separator',
+      ref: setElement,
+      ...getSeparatorProps(orientation, disabled),
       tabIndex: disabled ? -1 : 0,
       style: disabled
         ? {}
-        : { touchAction: 'none', cursor: orientation === 'vertical' ? 'col-resize' : 'row-resize' },
-      ...controller.handlers,
-      'aria-label': 'Resize',
-      'aria-orientation': orientation,
-      'aria-disabled': disabled || undefined,
+        : {
+            touchAction: 'none',
+            cursor:
+              orientation === 'vertical'
+                ? RESIZER_DEFAULTS.cursorVertical
+                : RESIZER_DEFAULTS.cursorHorizontal,
+          },
+      ...handlers,
       'data-orientation': orientation,
       'data-snapping': snappingKeys.includes(key) || undefined,
       'data-disabled': disabled || undefined,
