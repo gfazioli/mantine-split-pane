@@ -2,7 +2,7 @@ import { getPaneInternals, type SplitPaneCollapseSettings } from '../Pane/pane-i
 import type { SplitPaneHandlers } from '../Pane/SplitPane';
 import type { SplitResizerOrientationValue } from '../Resizer/SplitResizer';
 import type { MovePane, SplitRedistribute } from './move';
-import type { SplitAxis } from './pane-controller';
+import type { PaneSize, SplitAxis } from './pane-controller';
 
 /** A mounted pane read at one moment: its size and limits in pixels along the split axis */
 export interface PaneState extends MovePane {
@@ -20,6 +20,39 @@ export interface SplitEngineOptions {
 
   /** The split's panes in order, `null` for one that is not mounted */
   getPanes: () => Array<SplitPaneHandlers | null | undefined>;
+
+  /** Controlled sizes, one per pane in order */
+  sizes?: PaneSize[];
+
+  onSizesChange?: (sizes: number[]) => void;
+  onSizesChanging?: (sizes: number[]) => void;
+
+  /** Renders the split again after a change to a controlled one, to settle it on its `sizes` */
+  onSettle?: () => void;
+}
+
+/** Imperative handlers for the whole split, received by `splitRef` */
+export interface SplitHandlers {
+  /** The size of every pane in pixels along the split axis, in order */
+  getSizes: () => number[];
+
+  /**
+   * Gives the panes new sizes, in order: numbers in pixels or strings with a CSS unit, within each
+   * pane's min and max. A pane without an entry (or with `undefined`) keeps its size.
+   */
+  setSizes: (sizes: Array<number | string | undefined>) => void;
+
+  /** Resets every pane to its initial size, as a double-click on each resizer does */
+  resetAll: () => void;
+
+  /** Collapses the pane at `index`, when it is `collapsible` */
+  collapse: (index: number) => void;
+
+  /** Expands the pane at `index` back to the size it had before collapsing */
+  expand: (index: number) => void;
+
+  /** Collapses the pane at `index` when it is expanded, expands it when it is collapsed */
+  toggleCollapse: (index: number) => void;
 }
 
 /** What the engine asks of each resizer */
@@ -57,6 +90,42 @@ export interface SplitEngine {
    * end of a resize, never while the pointer moves.
    */
   syncAria: () => void;
+
+  /**
+   * Opens a change of the panes' sizes. `endChange` closes it and reports the new sizes once,
+   * whatever happened in between: a change inside another one (a pane collapsed from `onResizing`)
+   * belongs to it.
+   */
+  beginChange: () => void;
+
+  /** @param cancelled - the split is going away: nothing is reported */
+  endChange: (cancelled?: boolean) => void;
+
+  /** Runs `change` between `beginChange` and `endChange` */
+  change: (change: () => void) => void;
+
+  /** Reports the sizes of a drag in progress to `onSizesChanging` */
+  reportChanging: () => void;
+
+  /** Lays the panes out at the controlled `sizes`, or back as they were before a refused change */
+  applyControlledSizes: () => void;
+
+  /** The controlled size of a pane, `undefined` when it has none */
+  getControlledSize: (handle: SplitPaneHandlers) => PaneSize | undefined;
+
+  /** What `splitRef` receives: one object for the engine's lifetime */
+  handlers: SplitHandlers;
+}
+
+/** The panes at the start of a change */
+interface Change {
+  sizes: number[];
+  controlled: string | undefined;
+  restore: Array<() => void>;
+}
+
+function differ(a: number[], b: number[]) {
+  return a.length !== b.length || a.some((size, index) => Math.abs(size - b[index]) > 0.01);
 }
 
 export function getSplitAxis(orientation: SplitResizerOrientationValue): SplitAxis {
@@ -97,6 +166,132 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
       .filter((pane) => pane !== null);
   };
 
+  const getSizes = () => readPanes().map((pane) => pane.size);
+
+  const getControlledKey = () => options.sizes && JSON.stringify(options.sizes);
+
+  const syncAria = () => {
+    if (resizers.size === 0) {
+      return;
+    }
+
+    const panes = readPanes();
+    resizers.forEach((resizer) => resizer.syncAria(panes));
+  };
+
+  // The change in progress, and how many are open inside it
+  let change: Change | null = null;
+  let depth = 0;
+  // A change to a controlled split that React has not settled yet
+  let unsettled: Change | null = null;
+  let lastReported: number[] = [];
+
+  const beginChange = () => {
+    depth += 1;
+
+    if (depth === 1) {
+      const panes = readPanes();
+      lastReported = panes.map((pane) => pane.size);
+      change = {
+        sizes: lastReported,
+        controlled: getControlledKey(),
+        restore: panes.flatMap((pane) => getPaneInternals(pane.handle)?.capture() ?? []),
+      };
+    }
+  };
+
+  const endChange = (cancelled = false) => {
+    depth = Math.max(0, depth - 1);
+
+    if (depth > 0 || !change) {
+      return;
+    }
+
+    const start = change;
+    change = null;
+
+    if (cancelled) {
+      return;
+    }
+
+    syncAria();
+
+    const sizes = getSizes();
+    const changed = differ(sizes, start.sizes);
+
+    if (changed) {
+      options.onSizesChange?.(sizes);
+    }
+
+    // Like a React input: the parent has had its say, and the next render settles the panes on
+    // its `sizes`, whether they are the new ones or still the old ones
+    if (options.sizes && (changed || getControlledKey() !== start.controlled)) {
+      unsettled = start;
+      options.onSettle?.();
+    }
+  };
+
+  const runChange = (run: () => void) => {
+    beginChange();
+    try {
+      run();
+    } finally {
+      endChange();
+    }
+  };
+
+  /** Changes the panes in one step, and tells the ones that changed as a drag does */
+  const changePanes = (run: (panes: PaneState[]) => void) =>
+    runChange(() => {
+      const before = readPanes();
+      run(before);
+
+      const axis = getSplitAxis(options.orientation);
+      before.forEach(({ handle, element, size }) => {
+        const rect = element.getBoundingClientRect();
+        if (Math.abs(rect[axis] - size) > 0.01) {
+          const next = { width: rect.width, height: rect.height };
+          handle.onResizing?.(next);
+          handle.onResizeEnd?.(next);
+        }
+      });
+    });
+
+  const handlers: SplitHandlers = {
+    getSizes,
+
+    setSizes: (sizes) =>
+      changePanes((panes) =>
+        panes.forEach(({ handle }, index) => {
+          const size = sizes[index];
+          if (size !== undefined && size !== null) {
+            getPaneInternals(handle)?.applySize(size);
+          }
+        })
+      ),
+
+    resetAll: () =>
+      runChange(() => {
+        const panes = readPanes();
+        panes.forEach(({ handle }) => getPaneInternals(handle)?.reset());
+        // `notify*`: a reset pane is not a dragged one, see the resizer's double-click
+        panes.forEach(({ handle, element }) => {
+          const { width, height } = element.getBoundingClientRect();
+          handle.notifyResizing?.({ width, height });
+          handle.notifyResizeEnd?.({ width, height });
+        });
+      }),
+
+    collapse: (index) => options.getPanes()[index]?.collapse?.(),
+    expand: (index) => options.getPanes()[index]?.expand?.(),
+    toggleCollapse: (index) => options.getPanes()[index]?.toggleCollapse?.(),
+  };
+
+  const getControlledSize = (handle: SplitPaneHandlers) => {
+    const index = options.sizes ? options.getPanes().indexOf(handle) : -1;
+    return index === -1 ? undefined : options.sizes?.[index];
+  };
+
   return {
     setContainer: (element) => {
       container = element;
@@ -122,13 +317,51 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
       };
     },
 
-    syncAria: () => {
-      if (resizers.size === 0) {
+    syncAria,
+
+    beginChange,
+
+    endChange,
+
+    change: runChange,
+
+    reportChanging: () => {
+      if (!options.onSizesChanging) {
         return;
       }
 
-      const panes = readPanes();
-      resizers.forEach((resizer) => resizer.syncAria(panes));
+      const sizes = getSizes();
+      if (differ(sizes, lastReported)) {
+        lastReported = sizes;
+        options.onSizesChanging(sizes);
+      }
     },
+
+    applyControlledSizes: () => {
+      // While a pane moves the pointer decides: the end of the change settles the rest
+      if (!options.sizes || depth > 0) {
+        return;
+      }
+
+      const refused = unsettled?.controlled === getControlledKey() ? unsettled : null;
+      unsettled = null;
+
+      if (refused) {
+        refused.restore.forEach((restore) => restore());
+      } else {
+        options.getPanes().forEach((handle, index) => {
+          const size = options.sizes?.[index];
+          if (size !== undefined && size !== null) {
+            getPaneInternals(handle)?.applySize(size);
+          }
+        });
+      }
+
+      syncAria();
+    },
+
+    getControlledSize,
+
+    handlers,
   };
 }
