@@ -1,4 +1,14 @@
-import { Box, Button, Code, Group, Paper, Space, Stack, Title } from '@mantine/core';
+import {
+  Box,
+  Button,
+  Code,
+  DirectionProvider,
+  Group,
+  Paper,
+  Space,
+  Stack,
+  Title,
+} from '@mantine/core';
 import React, { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { PaneConfig } from './Dynamic';
 import type { SplitPaneHandlers } from './Pane/SplitPane';
@@ -1416,5 +1426,28 @@ export function CollapsiblePanes(p: SplitProps) {
         </Split.Pane>
       </Split>
     </Stack>
+  );
+}
+
+/** Mantine's DirectionProvider and the `dir` attribute it goes with; drag and arrow keys follow */
+export function RightToLeft(props: SplitProps) {
+  return (
+    <DirectionProvider initialDirection="rtl" detectDirection={false}>
+      <Box dir="rtl">
+        <Split {...props}>
+          <Split.Pane initialWidth="30%" minWidth={100}>
+            <Paper withBorder p="md">
+              <Title order={3}>الأول</Title>
+            </Paper>
+          </Split.Pane>
+          <Split.Resizer />
+          <Split.Pane grow minWidth={100}>
+            <Paper withBorder p="md">
+              <Title order={3}>الثاني</Title>
+            </Paper>
+          </Split.Pane>
+        </Split>
+      </Box>
+    </DirectionProvider>
   );
 }
