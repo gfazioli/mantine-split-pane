@@ -1,3 +1,4 @@
+import { px } from '@mantine/core';
 import { getPaneInternals, type SplitPaneCollapseSettings } from '../Pane/pane-internals';
 import type { SPLIT_PANE_SIZE, SplitPaneHandlers } from '../Pane/SplitPane';
 import type { SplitResizerOrientationValue } from '../Resizer/SplitResizer';
@@ -121,8 +122,16 @@ export interface SplitEngine {
    */
   applyControlledSizes: () => void;
 
-  /** The controlled size of a pane, `undefined` when it has none */
-  getControlledSize: (handle: SplitPaneHandlers) => PaneSize | undefined;
+  /** The size a pane had in the first controlled `sizes` for these panes, where a reset goes */
+  getFirstSize: (handle: SplitPaneHandlers) => PaneSize | undefined;
+
+  /**
+   * The controlled size of a pane, `undefined` when it has none, with its share of the container
+   * when the parent hands back a layout the split reported
+   */
+  getControlledSize: (
+    handle: SplitPaneHandlers
+  ) => { size: PaneSize; ratio: number | null } | undefined;
 
   /** What `splitRef` receives: one object for the engine's lifetime */
   handlers: SplitHandlers;
@@ -168,6 +177,26 @@ export function readPane(
   };
 }
 
+/** A layout `onSizesChange` reported, with each pane's share of the container if it follows it */
+interface ReportedLayout {
+  sizes: number[];
+  ratios: Array<number | null>;
+}
+
+/** How many reported layouts an engine recognises: a long undo history */
+const REPORTED_LAYOUTS = 100;
+
+/** The controlled sizes are a reported layout, rounded to whole pixels or not */
+function isSameLayout(sizes: PaneSize[], reported: number[]) {
+  return (
+    sizes.length === reported.length &&
+    sizes.every((size, index) => {
+      const value = typeof size === 'string' && size.includes('%') ? NaN : Number(px(size));
+      return Math.abs(value - reported[index]) <= 0.5;
+    })
+  );
+}
+
 export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngine {
   let options = initialOptions;
   let container: HTMLElement | null = null;
@@ -179,6 +208,11 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
   // A change to a controlled split that React has not settled yet
   let unsettled: Change | null = null;
   let lastReported: number[] = [];
+  // The latest layouts `onSizesChange` reported: when one comes back as `sizes`, at once, later or
+  // from an undo, each pane goes on following the container as it did
+  let reported: ReportedLayout[] = [];
+  // The first controlled sizes for as many panes as there are now
+  let first: SplitEngineOptions['sizes'];
   // The controlled sizes the panes were last laid out at, and those panes in order
   let applied: { key: string; panes: Array<SplitPaneHandlers | null | undefined> } | null = null;
 
@@ -223,6 +257,14 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
           ? options.getPanes().flatMap((handle) => getPaneInternals(handle)?.capture() ?? [])
           : [],
       };
+
+      // Percentages count the resizers' space too, so flexbox shrinks them all to fit: with some of
+      // the panes at a new size in pixels, the others would shrink differently and move
+      if (options.sizes) {
+        options.getPanes().forEach((handle, index) => {
+          getPaneInternals(handle)?.settleSize(lastReported[index]);
+        });
+      }
     }
   };
 
@@ -241,6 +283,10 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
 
       const sizes = getSizes();
       if (differ(sizes, start.sizes)) {
+        const ratios = options
+          .getPanes()
+          .map((handle) => getPaneInternals(handle)?.getRatio() ?? null);
+        reported = [{ sizes, ratios }, ...reported].slice(0, REPORTED_LAYOUTS);
         options.onSizesChange?.(sizes);
         options.onChanged?.();
       }
@@ -266,13 +312,19 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
     }
   };
 
-  const applySizes = (sizes: Array<PaneSize | undefined>) =>
+  const applySizes = (sizes: Array<PaneSize | undefined>, ratios?: ReportedLayout['ratios']) =>
     options.getPanes().forEach((handle, index) => {
       const size = sizes[index];
       if (size !== undefined && size !== null) {
-        getPaneInternals(handle)?.applySize(size);
+        getPaneInternals(handle)?.applySize(size, ratios?.[index]);
       }
     });
+
+  /** The container shares behind the controlled sizes, if they are a layout the split reported */
+  const getControlledRatios = () => {
+    const { sizes } = options;
+    return sizes && reported.find((layout) => isSameLayout(sizes, layout.sizes))?.ratios;
+  };
 
   /** Changes the panes in one step, and tells the ones that changed as a drag does */
   const changePanes = (run: () => void) =>
@@ -310,8 +362,11 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
     toggleCollapse: (index) => options.getPanes()[index]?.toggleCollapse?.(),
   };
 
-  const getControlledSize = (handle: SplitPaneHandlers) =>
-    options.sizes?.[options.getPanes().indexOf(handle)];
+  const getControlledSize = (handle: SplitPaneHandlers) => {
+    const index = options.getPanes().indexOf(handle);
+    const size = options.sizes?.[index];
+    return size === undefined ? undefined : { size, ratio: getControlledRatios()?.[index] ?? null };
+  };
 
   return {
     setContainer: (element) => {
@@ -380,10 +435,13 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
         applied?.key === key &&
         applied.panes.length === panes.length &&
         applied.panes.every((pane, index) => pane === panes[index]);
+      if (applied?.panes.length !== panes.length) {
+        first = options.sizes;
+      }
       applied = { key, panes };
 
       if (!same) {
-        applySizes(options.sizes);
+        applySizes(options.sizes, getControlledRatios());
       } else if (start?.controlled === key) {
         start.restore.forEach((restore) => restore());
       } else {
@@ -392,6 +450,8 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
 
       syncAria();
     },
+
+    getFirstSize: (handle) => options.sizes && first?.[options.getPanes().indexOf(handle)],
 
     getControlledSize,
 

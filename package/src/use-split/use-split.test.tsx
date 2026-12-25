@@ -308,6 +308,27 @@ describe('useSplit', () => {
     expect(probe.split.sizes).toEqual([310, 110, 200]);
   });
 
+  it('goes on following the container when a layout it reported comes back later', () => {
+    const container = mockContainerResize();
+    try {
+      const onSizesChange = jest.fn();
+      const panes = [{}, {}, {}];
+      const { probe, sizes, drag } = setup({ panes, sizes: ['25%', '50%', '25%'], onSizesChange });
+      container.resize(620);
+      expect(sizes()).toEqual([155, 310, 155]);
+      drag(0)(31);
+      fireEvent.mouseUp(document);
+      expect(sizes()).toEqual([155, 310, 155]);
+
+      probe.setOptions({ panes, sizes: onSizesChange.mock.lastCall![0], onSizesChange });
+      expect(sizes()).toEqual([186, 279, 155]);
+      container.resize(1240);
+      expect(sizes()).toEqual([372, 558, 310]);
+    } finally {
+      container.restore();
+    }
+  });
+
   it('locks a disabled resizer, and ends the drag it is in', () => {
     const onResizeEnd = jest.fn();
     const { probe, drag, key, sizes, resizers } = setup({ panes: three, onResizeEnd });

@@ -100,11 +100,6 @@ interface Around {
   redistribute: SplitRedistribute;
 }
 
-/** The point of a mouse event, or the first touch of a touch event */
-function getPoint(event: MouseEvent | TouchEvent | React.MouseEvent | React.TouchEvent) {
-  return 'touches' in event ? event.touches[0] : event;
-}
-
 /**
  * Moves the two panes around one resizer, from the pointer, the keyboard, a double-click or a
  * pane's own handlers. It writes the panes' styles and never renders during a drag. `Split.Resizer`
@@ -130,6 +125,7 @@ export function createResizerController(
   // Right to left, the pane before the resizer is on its right
   let reversed = false;
   let dragging = false;
+  let touchId: number | undefined;
 
   const getAxis = (): SplitAxis => getSplitAxis(options.orientation);
 
@@ -461,6 +457,17 @@ export function createResizerController(
     return point.clientY - rect.top - parseFloat(computedStyle.getPropertyValue('height')) / 2;
   };
 
+  /** The finger that drags the resizer, among those on the screen */
+  const findTouch = (event: TouchEvent) =>
+    Array.from(event.touches ?? []).find((touch) => touch.identifier === touchId);
+
+  /** Another finger that leaves the screen does not end the drag */
+  const handleTouchEnd = (event: TouchEvent) => {
+    if (!findTouch(event)) {
+      endDrag();
+    }
+  };
+
   /**
    * Processes pointer movement during a resize, computing the delta from the
    * point where the resizer was taken hold of and delegating to `processSize`.
@@ -473,6 +480,11 @@ export function createResizerController(
       return;
     }
 
+    const point = 'touches' in event ? findTouch(event) : event;
+    if (!point) {
+      return;
+    }
+
     // The resizer is gone, and the panes are still there
     if (!element) {
       endDrag();
@@ -482,7 +494,7 @@ export function createResizerController(
     event.preventDefault();
     event.stopPropagation();
 
-    const offset = getPointerOffset(getPoint(event)) - grabOffset;
+    const offset = getPointerOffset(point) - grabOffset;
     processSize(reversed ? -offset : offset, 'pointer');
   };
 
@@ -502,8 +514,8 @@ export function createResizerController(
     document.removeEventListener('mousemove', handleMove);
     document.removeEventListener('mouseup', endDrag);
     document.removeEventListener('touchmove', handleMove);
-    document.removeEventListener('touchend', endDrag);
-    document.removeEventListener('touchcancel', endDrag);
+    document.removeEventListener('touchend', handleTouchEnd);
+    document.removeEventListener('touchcancel', handleTouchEnd);
 
     document.body.style.userSelect = 'initial';
     document.body.style.webkitUserSelect = 'initial';
@@ -551,7 +563,9 @@ export function createResizerController(
     readAround()?.panes.forEach(({ handle, size }) =>
       dragStart.set(handle, { size, collapsed: !!handle.isCollapsed?.() })
     );
-    const point = getPoint(event);
+    // The finger on the resizer, not one that was already resting on the page
+    const point = 'touches' in event ? (event.changedTouches?.[0] ?? event.touches[0]) : event;
+    touchId = point && 'identifier' in point ? point.identifier : undefined;
     const offset = point ? getPointerOffset(point) : 0;
     grabOffset = Number.isFinite(offset) ? offset : 0;
     reversed = options.engine.isReversed();
@@ -569,8 +583,8 @@ export function createResizerController(
 
     if (event.type === 'touchstart') {
       document.addEventListener('touchmove', handleMove);
-      document.addEventListener('touchend', endDrag);
-      document.addEventListener('touchcancel', endDrag);
+      document.addEventListener('touchend', handleTouchEnd);
+      document.addEventListener('touchcancel', handleTouchEnd);
     }
 
     options.onResizeStart?.();
