@@ -1020,6 +1020,135 @@ describe('Split', () => {
     });
   });
 
+  describe('the separator semantics (#56)', () => {
+    const values = (resizer: HTMLElement) =>
+      ['aria-valuemin', 'aria-valuenow', 'aria-valuemax'].map((name) => resizer.getAttribute(name));
+    const key = (resizer: HTMLElement, code: string, init: object = {}) => {
+      resizer.focus();
+      fireEvent.keyDown(resizer, { key: code, code, ...init });
+    };
+
+    it.each(['vertical', 'horizontal'] as const)(
+      'is a separator with the orientation of a %s split',
+      (orientation) => {
+        setupSplit({ orientation });
+        expect(screen.getByRole('separator', { name: 'Resize' })).toHaveAttribute(
+          'aria-orientation',
+          orientation
+        );
+      }
+    );
+
+    it('points at the pane before it, by its own id when it has one', () => {
+      const { resizer, pane1 } = setupSplit();
+      expect(pane1.id).not.toBe('');
+      expect(resizer).toHaveAttribute('aria-controls', pane1.id);
+    });
+
+    it('keeps an id set on the pane', () => {
+      const { resizer, pane1 } = setupSplit({ beforeProps: { id: 'files' } as TestPaneProps });
+      expect(pane1.id).toBe('files');
+      expect(resizer).toHaveAttribute('aria-controls', 'files');
+    });
+
+    it('gives its position as a share of the panes, with the reachable range', () => {
+      const { resizer, dragTo } = setupSplit({
+        beforeProps: { minWidth: 100 },
+        afterProps: { minWidth: 200, maxWidth: 850 },
+      });
+
+      press(resizer);
+      dragTo(400);
+      fireEvent.mouseUp(document);
+
+      // The pane before stops at 150, where the one after reaches its max, not at its own min
+      expect(values(resizer)).toEqual(['15', '40', '80']);
+    });
+
+    it('follows the arrow keys', () => {
+      const { resizer } = setupSplit({ splitProps: { step: 50 } });
+      key(resizer, 'ArrowRight');
+      expect(values(resizer)).toEqual(['0', '35', '100']);
+    });
+
+    it('stands still in its range next to a collapsed pane', () => {
+      const { resizer } = setupSplit({ beforeProps: { collapsible: true, collapsedSize: 50 } });
+      key(resizer, 'Enter');
+      expect(values(resizer)).toEqual(['5', '5', '5']);
+    });
+
+    it('goes to the reachable limits with Home and End, past the snap points', () => {
+      const { resizer, sizes } = setupSplit({
+        splitProps: { snapPoints: [105, 690] },
+        beforeProps: { minWidth: 100 },
+        afterProps: { minWidth: 300 },
+      });
+
+      key(resizer, 'Home');
+      expect(sizes()).toEqual(['100px', '900px']);
+      key(resizer, 'End');
+      expect(sizes()).toEqual(['700px', '300px']);
+    });
+
+    it('goes to the limits in horizontal orientation, and on the numeric keypad', () => {
+      const { resizer, sizes } = setupSplit({
+        orientation: 'horizontal',
+        beforeProps: { minHeight: 100 },
+      });
+      key(resizer, 'Home', { code: 'Numpad7' });
+      expect(sizes()).toEqual(['100px', '900px']);
+    });
+
+    it('never collapses or opens a pane with Home and End', () => {
+      const onCollapseChange = jest.fn();
+      const { resizer, sizes } = setupSplit({
+        beforeProps: { collapsible: true, collapseThreshold: 150, minWidth: 100, onCollapseChange },
+      });
+
+      key(resizer, 'Home');
+      expect(sizes()).toEqual(['100px', '900px']);
+      expect(onCollapseChange).not.toHaveBeenCalled();
+
+      key(resizer, 'Enter');
+      expect(sizes()).toEqual(['0px', '1000px']);
+      key(resizer, 'End');
+      expect(sizes()).toEqual(['0px', '1000px']);
+    });
+
+    it('ignores Home and End when disabled', () => {
+      const { resizer, sizes } = setupSplit({ resizerProps: { disabled: true } });
+      key(resizer, 'Home');
+      expect(sizes()).toEqual(['300px', '700px']);
+    });
+
+    it('describes every resizer of a split with autoResizers and Split.Dynamic', () => {
+      render(
+        <>
+          <Split autoResizers>
+            <Split.Pane>1</Split.Pane>
+            <Split.Pane>2</Split.Pane>
+            <Split.Pane>3</Split.Pane>
+          </Split>
+          <Split>
+            {Split.Dynamic({
+              panes: [
+                { id: 'a', content: 'a' },
+                { id: 'b', content: 'b' },
+              ],
+            })}
+          </Split>
+        </>
+      );
+
+      const separators = screen.getAllByRole('separator');
+      expect(separators).toHaveLength(3);
+      separators.forEach((separator) => {
+        expect(separator).toHaveAttribute('aria-valuenow');
+        expect(separator).toHaveAttribute('aria-controls', separator.previousElementSibling!.id);
+      });
+    });
+  });
+
   describe('collapsible panes (#55)', () => {
     it('collapses the pane before the resizer below collapseThreshold, and opens it again past it', () => {
       const onCollapseChange = jest.fn();

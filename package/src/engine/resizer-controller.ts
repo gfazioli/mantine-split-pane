@@ -15,6 +15,7 @@ import {
 } from '../Resizer/collapse';
 import {
   calculateSnappedPaneSizes,
+  getBeforeRange,
   type NormalizeSnapPointsResult,
   type SnapReference,
 } from '../Resizer/snap';
@@ -23,9 +24,11 @@ import type {
   SplitResizerOrientationValue,
 } from '../Resizer/SplitResizer';
 import type { SplitAxis } from './pane-controller';
+import { getSplitAxis, readPane, type PaneState, type SplitEngine } from './split-engine';
 
 /** A resizer's settings, resolved for the current viewport */
 export interface ResizerControllerOptions {
+  engine: SplitEngine;
   orientation: SplitResizerOrientationValue;
   disabled?: boolean;
   step?: number;
@@ -69,6 +72,9 @@ export interface ResizerController {
   /** Ends the drag in progress, if any */
   endDrag: () => void;
 
+  /** Writes the value attributes of the separator role, and `aria-controls`, to the DOM */
+  syncAria: (panes: PaneState[]) => void;
+
   /** The resizer's event handlers, the same functions for the controller's lifetime */
   handlers: {
     onMouseDown: (event: React.MouseEvent<HTMLElement>) => void;
@@ -104,7 +110,7 @@ export function createResizerController(
   let grabOffset = 0;
   let dragging = false;
 
-  const getAxis = (): SplitAxis => (options.orientation === 'vertical' ? 'width' : 'height');
+  const getAxis = (): SplitAxis => getSplitAxis(options.orientation);
 
   const reportSnap = (snappedPoint: number | null) => {
     if (snappedPoint !== lastSnappedPoint) {
@@ -167,6 +173,50 @@ export function createResizerController(
     );
   };
 
+  /** The two panes around the resizer with their limits, `null` until both are mounted */
+  const readPair = () => {
+    const axis = getAxis();
+    const before = readPane(options.getBefore(), axis);
+    const after = readPane(options.getAfter(), axis);
+    return before && after ? { before, after } : null;
+  };
+
+  /** Hands the two panes their next sizes: reports them, then writes them to the DOM */
+  const applySizes = (
+    { before, after }: { before: PaneState; after: PaneState },
+    next: { beforeSize: number; afterSize: number; collapsedSide?: 'before' | 'after' },
+    mode: 'pointer' | 'keyboard'
+  ) => {
+    const axis = getAxis();
+    const beforePaneSizes = toPaneSize(before.element, next.beforeSize);
+    const afterPaneSizes = toPaneSize(after.element, next.afterSize);
+
+    before.handle.onResizing?.(beforePaneSizes);
+    after.handle.onResizing?.(afterPaneSizes);
+
+    options.onResizing?.({
+      beforePane: beforePaneSizes,
+      afterPane: afterPaneSizes,
+    });
+
+    before.element.style[axis] = `${next.beforeSize}px`;
+    after.element.style[axis] = `${next.afterSize}px`;
+
+    const startSizes = mode === 'pointer' ? dragStartSizes : null;
+    syncCollapsed(
+      before.handle,
+      next.collapsedSide === 'before' || endsCollapsed(before.collapse, next.beforeSize),
+      startSizes?.before ?? before.size,
+      before.collapse?.collapsedSize
+    );
+    syncCollapsed(
+      after.handle,
+      next.collapsedSide === 'after' || endsCollapsed(after.collapse, next.afterSize),
+      startSizes?.after ?? after.size,
+      after.collapse?.collapsedSize
+    );
+  };
+
   /**
    * Moves the resizer by `delta` pixels along the split axis, enforcing each pane's min/max, the
    * snap points and the collapse thresholds. Used by both pointer drag and the arrow keys.
@@ -176,73 +226,87 @@ export function createResizerController(
    * zone, to open it or to collapse it
    */
   const processSize = (delta: number, mode: 'pointer' | 'keyboard') => {
-    const panes = getPanes();
-    if (!panes) {
+    const pair = readPair();
+    if (!pair) {
       return;
     }
 
-    const axis = getAxis();
-    const { before, after, beforePane, afterPane } = panes;
-    const beforeSize = getSize(beforePane);
-    const afterSize = getSize(afterPane);
-    const beforeCollapse = getPaneInternals(before)?.getCollapse(axis);
-    const afterCollapse = getPaneInternals(after)?.getCollapse(axis);
-
+    const { before, after } = pair;
     const collapseInput = {
-      beforeSize,
-      afterSize,
+      beforeSize: before.size,
+      afterSize: after.size,
       delta,
-      before: beforeCollapse,
-      after: afterCollapse,
+      before: before.collapse,
+      after: after.collapse,
     };
     const nextDelta =
       mode === 'keyboard'
-        ? getKeyboardDelta({ ...collapseInput, beforeMin: getMin(before), afterMin: getMin(after) })
+        ? getKeyboardDelta({ ...collapseInput, beforeMin: before.min, afterMin: after.min })
         : delta;
     const collapse = resolveCollapse({ ...collapseInput, delta: nextDelta });
-    const nextSizes =
-      collapse ??
-      calculateSnappedPaneSizes({
-        beforeSize,
-        afterSize,
-        delta: nextDelta,
-        minBeforeSize: getMin(before),
-        maxBeforeSize: getMax(before),
-        minAfterSize: getMin(after),
-        maxAfterSize: getMax(after),
-        snapPoints: options.snap.snapPoints,
-        snapTolerance: options.snap.snapTolerance,
-        snapFrom: options.snapFrom,
-      });
 
-    reportSnap('snappedPoint' in nextSizes ? nextSizes.snappedPoint : null);
+    if (collapse) {
+      reportSnap(null);
+      applySizes(pair, { ...collapse, collapsedSide: collapse.side }, mode);
+      return;
+    }
 
-    const beforePaneSizes = toPaneSize(beforePane, nextSizes.beforeSize);
-    const afterPaneSizes = toPaneSize(afterPane, nextSizes.afterSize);
-
-    before.onResizing?.(beforePaneSizes);
-    after.onResizing?.(afterPaneSizes);
-
-    options.onResizing?.({
-      beforePane: beforePaneSizes,
-      afterPane: afterPaneSizes,
+    const next = calculateSnappedPaneSizes({
+      beforeSize: before.size,
+      afterSize: after.size,
+      delta: nextDelta,
+      minBeforeSize: before.min,
+      maxBeforeSize: before.max,
+      minAfterSize: after.min,
+      maxAfterSize: after.max,
+      snapPoints: options.snap.snapPoints,
+      snapTolerance: options.snap.snapTolerance,
+      snapFrom: options.snapFrom,
     });
 
-    beforePane.style[axis] = `${nextSizes.beforeSize}px`;
-    afterPane.style[axis] = `${nextSizes.afterSize}px`;
+    reportSnap(next.snappedPoint);
+    applySizes(pair, next, mode);
+  };
 
-    const startSizes = mode === 'pointer' ? dragStartSizes : null;
-    syncCollapsed(
-      before,
-      collapse?.side === 'before' || endsCollapsed(beforeCollapse, nextSizes.beforeSize),
-      startSizes?.before ?? beforeSize,
-      beforeCollapse?.collapsedSize
-    );
-    syncCollapsed(
-      after,
-      collapse?.side === 'after' || endsCollapsed(afterCollapse, nextSizes.afterSize),
-      startSizes?.after ?? afterSize,
-      afterCollapse?.collapsedSize
+  /**
+   * The sizes the pane before the resizer can reach without collapsing or opening a pane, its
+   * current size included, as Mantine's Splitter reports them. A collapsed pane does not move.
+   */
+  const getReach = ({ before, after }: { before: PaneState; after: PaneState }) => {
+    if (before.collapse?.collapsed || after.collapse?.collapsed) {
+      return { min: before.size, max: before.size };
+    }
+
+    const range = getBeforeRange({
+      totalSize: before.size + after.size,
+      minBeforeSize: before.min,
+      maxBeforeSize: before.max,
+      minAfterSize: after.min,
+      maxAfterSize: after.max,
+    });
+
+    return range.min > range.max
+      ? { min: before.size, max: before.size }
+      : { min: Math.min(range.min, before.size), max: Math.max(range.max, before.size) };
+  };
+
+  /** Home and End: moves the resizer as far as it goes, past any snap point */
+  const moveToLimit = (limit: 'min' | 'max') => {
+    const pair = readPair();
+    if (!pair) {
+      return;
+    }
+
+    const beforeSize = getReach(pair)[limit];
+    if (beforeSize === pair.before.size) {
+      return;
+    }
+
+    reportSnap(null);
+    applySizes(
+      pair,
+      { beforeSize, afterSize: pair.before.size + pair.after.size - beforeSize },
+      'keyboard'
     );
   };
 
@@ -280,6 +344,8 @@ export function createResizerController(
       before.notifyResizeEnd?.(beforePaneSizes);
       after.notifyResizeEnd?.(afterPaneSizes);
     }
+
+    options.engine.syncAria();
   };
 
   /**
@@ -446,6 +512,7 @@ export function createResizerController(
     options.onResizeEnd?.({ beforePane: beforePaneSizes, afterPane: afterPaneSizes });
     panes.before.onResizeEnd?.(beforePaneSizes);
     panes.after.onResizeEnd?.(afterPaneSizes);
+    options.engine.syncAria();
   };
 
   /**
@@ -499,8 +566,9 @@ export function createResizerController(
   /**
    * Handles keyboard-driven resizing. Arrow Left/Right resize in vertical
    * orientation, Arrow Up/Down in horizontal orientation. Holding Shift
-   * uses the larger `shiftStep` increment. Enter collapses or expands an
-   * adjacent collapsible pane. Escape blurs the resizer.
+   * uses the larger `shiftStep` increment. Home and End take the pane before
+   * the resizer to its smallest and largest reachable size. Enter collapses or
+   * expands an adjacent collapsible pane. Escape blurs the resizer.
    *
    * @param event - The React keyboard event
    */
@@ -522,6 +590,7 @@ export function createResizerController(
 
       const deltaSign = code === 'ArrowRight' ? 1 : -1;
       processSize(delta * deltaSign, 'keyboard');
+      options.engine.syncAria();
       return;
     }
 
@@ -531,6 +600,15 @@ export function createResizerController(
 
       const deltaSign = code === 'ArrowDown' ? 1 : -1;
       processSize(delta * deltaSign, 'keyboard');
+      options.engine.syncAria();
+      return;
+    }
+
+    if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      event.stopPropagation();
+      moveToLimit(event.key === 'Home' ? 'min' : 'max');
+      options.engine.syncAria();
       return;
     }
 
@@ -585,6 +663,32 @@ export function createResizerController(
     options.onDoubleClick?.(event);
   };
 
+  const syncAria = (panes: PaneState[]) => {
+    const beforeHandle = options.getBefore();
+    const index = panes.findIndex((pane) => pane.handle === beforeHandle);
+    const before = panes[index];
+    const after = panes[index + 1];
+
+    if (!element || !before || !after || after.handle !== options.getAfter()) {
+      return;
+    }
+
+    // The position of the separator: the size of the pane before it, over all the panes
+    const total = panes.reduce((sum, pane) => sum + pane.size, 0);
+    const toPercent = (size: number) => String(total > 0 ? Math.round((size / total) * 100) : 0);
+    const reach = getReach({ before, after });
+
+    element.setAttribute('aria-valuenow', toPercent(before.size));
+    element.setAttribute('aria-valuemin', toPercent(reach.min));
+    element.setAttribute('aria-valuemax', toPercent(reach.max));
+
+    if (before.element.id) {
+      element.setAttribute('aria-controls', before.element.id);
+    } else {
+      element.removeAttribute('aria-controls');
+    }
+  };
+
   return {
     setElement: (next) => {
       element = next;
@@ -616,6 +720,8 @@ export function createResizerController(
     },
 
     endDrag,
+
+    syncAria,
 
     handlers: {
       onMouseDown: handleStart,

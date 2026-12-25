@@ -1,4 +1,5 @@
 import { createSafeContext } from '@mantine/core';
+import type { SplitEngine } from './engine/split-engine';
 import { SplitResizerContextProps, SplitResizerVariant } from './Resizer/SplitResizer';
 
 /**
@@ -11,6 +12,9 @@ import { SplitResizerContextProps, SplitResizerVariant } from './Resizer/SplitRe
 interface SplitContext extends SplitResizerContextProps {
   /** Visual variant applied to all child resizers (e.g. `'filled'`, `'gradient'`) */
   variant?: SplitResizerVariant;
+
+  /** What the panes and the resizers of this split share */
+  engine: SplitEngine;
 
   /** Current container dimensions, updated by ResizeObserver on the root `<Split>` element */
   containerSize?: { width: number; height: number };

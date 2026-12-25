@@ -375,7 +375,7 @@ export const defaultProps: Partial<SplitResizerContextProps> = {
 export const SplitResizer = factory<SplitResizerFactory>((_props) => {
   const ctx = useSplitContext();
   // Omit context-only fields that should not leak to DOM via ...rest
-  const { containerSize: _containerSize, ...ctxResizerProps } = ctx || {};
+  const { containerSize: _containerSize, engine, ...ctxResizerProps } = ctx;
   const props = useProps('SplitResizer', { ...defaultProps, ...ctxResizerProps }, _props);
 
   const {
@@ -459,6 +459,7 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
   });
 
   const controllerOptions: ResizerControllerOptions = {
+    engine,
     orientation,
     disabled,
     step,
@@ -484,6 +485,9 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
   // relinked after every commit: a pane can be replaced without its ref object changing.
   useEffect(() => controller.link());
 
+  // A layout effect, so Split's own effects find every resizer
+  useIsomorphicEffect(() => engine.addResizer(controller), [engine, controller]);
+
   // A resizer disabled mid-drag ends the drag
   useEffect(() => {
     if (disabled) {
@@ -499,6 +503,8 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
       ref={controller.setElement}
       mod={{ orientation, snapping: isSnapping, disabled }}
       {...controller.handlers}
+      role="separator"
+      aria-orientation={orientation}
       aria-label="Resize"
       aria-disabled={disabled || undefined}
       tabIndex={disabled ? -1 : undefined}

@@ -8,9 +8,10 @@ import {
   useProps,
   useStyles,
 } from '@mantine/core';
-import { useMergedRef, useResizeObserver } from '@mantine/hooks';
+import { useIsomorphicEffect, useMergedRef, useResizeObserver } from '@mantine/hooks';
 import React, { cloneElement, isValidElement, useMemo, useState } from 'react';
 import { SplitDynamic } from './Dynamic';
+import { createSplitEngine, type SplitEngineOptions } from './engine/split-engine';
 import { useResponsiveValue } from './hooks/use-responsive-value';
 import { useSplitResizerOrientation } from './hooks/use-split-resizer-orientation';
 import { SplitPane, type SplitPaneHandlers } from './Pane/SplitPane';
@@ -172,13 +173,14 @@ export const Split = factory<SplitFactory>((_props) => {
   );
 
   let clonedChildren: React.ReactNode[];
+  // The panes among the children, in order
+  const paneRefs: Array<React.RefObject<(HTMLDivElement & SplitPaneHandlers) | null>> = [];
 
   // Auto-insert resizers between panes
   if (autoResizers) {
     const elementsWithResizers: React.ReactNode[] = [];
     let resizerIndex = 0;
     let paneIndex = 0;
-    const paneRefs: Array<React.RefObject<(HTMLDivElement & SplitPaneHandlers) | null>> = [];
 
     // First pass: collect only panes and assign refs
     React.Children.forEach(children as React.ReactNode[], (child, index) => {
@@ -231,6 +233,7 @@ export const Split = factory<SplitFactory>((_props) => {
             __afterRef: afterRef,
           });
         } else if (child.type === SplitPane) {
+          paneRefs.push(childRefs[index]);
           // `__splitRef`, not `ref`: a `ref` here would replace the one the consumer set on the pane
           return cloneElement(child as React.ReactElement<any>, {
             __splitRef: childRefs[index],
@@ -242,9 +245,21 @@ export const Split = factory<SplitFactory>((_props) => {
     }) ?? []) as React.ReactNode[];
   }
 
+  const engineOptions: SplitEngineOptions = {
+    orientation,
+    getPanes: () => paneRefs.map((paneRef) => paneRef.current),
+  };
+  const [engine] = useState(() => createSplitEngine(engineOptions));
+
+  useIsomorphicEffect(() => engine.commit(engineOptions));
+
+  // After the panes' own effects, which set their sizes
+  React.useEffect(() => engine.syncAria());
+
   return (
     <SplitContextProvider
       value={{
+        engine,
         orientation,
         size: resolvedSize,
         opacity,
