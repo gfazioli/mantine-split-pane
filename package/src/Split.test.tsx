@@ -163,12 +163,15 @@ function press(resizer: HTMLElement) {
  */
 function mockContainerResize() {
   const observers: ResizeObserverCallback[] = [];
+  const containers: Element[] = [];
   const OriginalResizeObserver = window.ResizeObserver;
   window.ResizeObserver = class {
     constructor(callback: ResizeObserverCallback) {
       observers.push(callback);
     }
-    observe() {}
+    observe(element: Element) {
+      containers.push(element);
+    }
     unobserve() {}
     disconnect() {}
   } as unknown as typeof ResizeObserver;
@@ -189,6 +192,9 @@ function mockContainerResize() {
         bottom: 200,
         right: width,
       };
+      containers.forEach((container) => {
+        container.getBoundingClientRect = () => contentRect as DOMRect;
+      });
       act(() =>
         observers.forEach((callback) =>
           callback([{ contentRect } as ResizeObserverEntry], {} as ResizeObserver)
@@ -1706,7 +1712,7 @@ describe('Split', () => {
     it('scales a dragged layout with the container, and a percentage by itself', () => {
       const container = mockContainerResize();
       try {
-        const { drag, sizes, setSizes, panes } = setupControlled({ accept: (next) => next });
+        const { drag, sizes, setSizes } = setupControlled({ accept: (next) => next });
         container.resize(620);
         drag(0)(100);
         fireEvent.mouseUp(document);
@@ -1714,11 +1720,8 @@ describe('Split', () => {
         container.resize(1220);
         expect(sizes()).toEqual([600, 200, 200]);
 
-        const root = panes[0].parentElement!;
-        (root.getBoundingClientRect as jest.Mock).mockReturnValue({ width: 1220, height: 200 });
         setSizes(['25%', 200, 200]);
         expect(sizes()).toEqual([300, 200, 200]);
-        (root.getBoundingClientRect as jest.Mock).mockReturnValue({ width: 620, height: 200 });
         container.resize(620);
         expect(sizes()[0]).toBe(150);
       } finally {
@@ -1729,15 +1732,11 @@ describe('Split', () => {
     it('goes on following the container in percentages after a change, pane by pane', () => {
       const container = mockContainerResize();
       try {
-        const { drag, key, sizes, setSizes, panes } = setupControlled({
+        const { drag, key, sizes, setSizes } = setupControlled({
           accept: (next) => next,
           paneProps: { initialWidth: undefined },
         });
-        const root = panes[0].parentElement!.getBoundingClientRect as jest.Mock;
-        const resize = (width: number) => {
-          root.mockReturnValue({ width, height: 200 });
-          container.resize(width);
-        };
+        const { resize } = container;
         resize(620);
         setSizes(['25%', '50%', '25%']);
         expect(sizes()).toEqual([150, 300, 150]);
@@ -1856,11 +1855,7 @@ describe('Split', () => {
           initial,
           paneProps: { initialWidth: undefined, ...paneProps },
         });
-        const root = split.panes[0].parentElement!.getBoundingClientRect as jest.Mock;
-        const resize = (width: number) => {
-          root.mockReturnValue({ width, height: 200 });
-          container.resize(width);
-        };
+        const { resize } = container;
         resize(620);
         const last = () => split.onSizesChange.mock.lastCall![0] as number[];
         const dragBy = (index: number, delta: number) => {
@@ -1913,6 +1908,8 @@ describe('Split', () => {
         const { dragBy, key, last, setSizes, sizes, resize } = setupPercent();
         const first = dragBy(0, 30);
         setSizes(first);
+        key(0, 'ArrowRight');
+        setSizes(last());
         for (let i = 0; i < 60; i += 1) {
           key(0, 'ArrowRight');
           setSizes(last());

@@ -696,7 +696,9 @@ export function createResizerController(
         ];
 
         options.engine.change(() => {
-          handles.forEach((handle) => handle?.resetInitialSize?.(event));
+          options.engine.writePanes(() =>
+            handles.forEach((handle) => handle?.resetInitialSize?.(event))
+          );
 
           // Report final sizes after reset
           reportSizes(false);

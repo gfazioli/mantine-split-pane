@@ -35,6 +35,7 @@ package/src/
 ├── Split.module.css             # Root container styles
 ├── Split.errors.ts              # Error definitions
 ├── Split.test.tsx               # Component tests
+├── layout.test.tsx              # The same split on a small flexbox: who takes which space
 ├── Split.story.tsx              # Storybook stories
 ├── types.ts                     # Shared type definitions
 ├── index.ts                     # Public exports
@@ -90,7 +91,7 @@ Rollup bundles to dual ESM (`dist/esm/`) and CJS (`dist/cjs/`) with `'use client
 5. **CSS Variables** — Follow the pattern `--split-{component}-{property}` (e.g., `--split-resizer-size`).
 
 6. **DOM-driven engine** (`package/src/engine/`) — A drag writes `element.style` and never renders. The components and `useSplit` create the controllers once and hand them the latest options in a layout effect (`commit`), so fix a resize there and not in a component. `aria-value*` are written to the DOM too, by `engine.syncAria()`.
-7. **Changes** (`split-engine.ts`) — Whatever changes sizes on the user's behalf runs between `beginChange` and `endChange` (or in `change`): that is what calls `onSizesChange` once and lets a controlled `Split` settle on its `sizes`. The engine keeps the layouts it reported, panes included: one that comes back as `sizes` is restored, never worked out again from its numbers. In a controlled split a percentage is a share of what the resizers leave (`getSpace`), not of the container.
+7. **Changes** (`split-engine.ts`) — Whatever changes sizes on the user's behalf runs between `beginChange` and `endChange` (or in `change`): that is what calls `onSizesChange` once and lets a controlled `Split` settle on its `sizes`. The engine keeps the layouts it reported, panes included: one that comes back as `sizes` is restored, never worked out again from its numbers. In a controlled split a percentage is a share of what the resizers, the gaps, the padding and the collapsed panes leave (`getSpace`), not of the container, and the panes follow that space together, in `applyControlledSizes`. Write several panes through `writePanes`: rows with no height are as tall as their panes, and shares taken before the write would make them grow without end. `layout.test.tsx` runs these cases on a small flexbox.
 
 ### Resizer Variants
 

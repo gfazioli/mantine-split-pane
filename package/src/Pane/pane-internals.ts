@@ -28,6 +28,8 @@ export interface SplitPaneCollapseSettings extends PaneCollapse {
 
 /** A pane at one moment: its size along the split axis and everything that size depends on */
 export interface SplitPaneSnapshot {
+  /** The pane it was taken of: another one in its place has limits of its own */
+  handle: SplitPaneHandlers;
   size: string;
   /** What `ratio` and a percentage were taken of */
   space: number;
@@ -52,12 +54,17 @@ export interface SplitPaneInternals {
   /**
    * Gives the pane a size from outside a drag, a number in pixels or a string with a CSS unit,
    * within its min and max. A collapsible pane collapses at its `collapsedSize` or below it, and
-   * opens again at `current`, the size it had before any pane of the same change was written.
+   * opens again at the size it had. Both sizes in pixels, `target` for the new one and `current`
+   * for the old, were taken before any pane of the same change was written. `false` when the pane
+   * has that size already.
    */
-  applySize: (size: number | string, current: number) => void;
+  applySize: (size: number | string, target: number | undefined, current: number) => boolean;
 
-  /** What `applySize` makes of a size in pixels, before the limits */
-  toPixels: (size: number | string) => number | undefined;
+  /** A size in pixels before the limits, a percentage taken of `space` in a controlled split */
+  toPixels: (size: number | string, space: number) => number | undefined;
+
+  /** Whether the pane's size is a percentage, which a container resize takes again */
+  isShare: () => boolean;
 
   /**
    * Has a container resize scale the pane from the size it has now, if the pane follows the
@@ -65,13 +72,16 @@ export interface SplitPaneInternals {
    */
   keepRatio: () => void;
 
+  /** Takes the size of a pane that follows the container again, from the `space` there is now */
+  follow: (space: number) => void;
+
   /** Resets the pane to its initial size, without an event */
   reset: () => void;
 
-  /** The pane as it is now, for `restore` to bring back */
-  capture: () => SplitPaneSnapshot;
+  /** The pane as it is now, in the `space` there is now, for `restore` to bring back */
+  capture: (space: number) => SplitPaneSnapshot;
 
-  /** Brings a captured pane back as it was, scaled if the container has changed since */
+  /** Gives the pane what was captured of it, or of the one that was in its place */
   restore: (snapshot: SplitPaneSnapshot) => void;
 
   /** The resizers on each side of the pane, linked by the resizers themselves */
