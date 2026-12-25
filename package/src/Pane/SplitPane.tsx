@@ -9,7 +9,7 @@ import {
   useStyles,
 } from '@mantine/core';
 import { useIsomorphicEffect } from '@mantine/hooks';
-import React, { useEffect, useImperativeHandle, useState } from 'react';
+import React, { useEffect, useId, useImperativeHandle, useState } from 'react';
 import { createPaneController, type PaneControllerOptions } from '../engine/pane-controller';
 import { useResponsiveValue } from '../hooks/use-responsive-value';
 import { SplitResizerVariant } from '../Resizer/SplitResizer';
@@ -231,6 +231,10 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
   const collapseThreshold = useResponsiveValue<number | string>(collapseThresholdProp);
   const collapsedSize = useResponsiveValue<number | string>(collapsedSizeProp);
 
+  // What the resizer after the pane points at with `aria-controls`, unless the pane has its own id.
+  // React's `useId`: Mantine's replaces its id after mounting.
+  const id = useId();
+
   // The collapse state lives in the controller; this one renders `data-collapsed`
   const [collapsed, setCollapsed] = useState(false);
 
@@ -270,10 +274,10 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
 
   // Apply the sizes on mount, and again when the orientation or a size setting changes (a new prop
   // value, a breakpoint)
-  useEffect(
-    () => controller.applyInitialSizes(),
-    [controller, ctx.orientation, initialWidth, minWidth, initialHeight, minHeight]
-  );
+  useEffect(() => {
+    controller.applyInitialSizes();
+    ctx.engine.syncAria();
+  }, [controller, ctx.engine, ctx.orientation, initialWidth, minWidth, initialHeight, minHeight]);
 
   // A layout effect, so it runs before the resizers' passive relinking drops their links, and
   // before paint
@@ -304,6 +308,7 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
   return (
     <Box
       ref={controller.setElement}
+      id={id}
       mod={{ orientation: ctx.orientation, collapsed }}
       {...others}
       {...getStyles('root')}

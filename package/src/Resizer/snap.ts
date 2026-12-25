@@ -116,6 +116,34 @@ export function snapToNearestPoint(value: number, snapPoints: number[], toleranc
   return findNearestSnap(value, snapPoints, tolerance).value;
 }
 
+export interface BeforeRangeInput {
+  totalSize: number;
+  minBeforeSize?: number;
+  maxBeforeSize?: number;
+  minAfterSize?: number;
+  maxAfterSize?: number;
+}
+
+/**
+ * The sizes the pane before the resizer can take, given both panes' limits. `min` exceeds `max`
+ * when the limits cannot all hold: the resizer is stuck.
+ */
+export function getBeforeRange({
+  totalSize,
+  minBeforeSize,
+  maxBeforeSize,
+  minAfterSize,
+  maxAfterSize,
+}: BeforeRangeInput) {
+  const safeMinBeforeSize = Math.max(0, minBeforeSize ?? 0);
+  const safeMinAfterSize = Math.max(0, minAfterSize ?? 0);
+
+  return {
+    min: Math.max(safeMinBeforeSize, totalSize - (maxAfterSize ?? totalSize), 0),
+    max: Math.min(maxBeforeSize ?? totalSize, totalSize - safeMinAfterSize, totalSize),
+  };
+}
+
 export function calculateSnappedPaneSizes({
   beforeSize,
   afterSize,
@@ -129,13 +157,13 @@ export function calculateSnappedPaneSizes({
   snapFrom = 'before',
 }: CalculateSnappedPaneSizesInput): CalculateSnappedPaneSizesResult {
   const totalSize = beforeSize + afterSize;
-  const safeMinBeforeSize = Math.max(0, minBeforeSize ?? 0);
-  const safeMaxBeforeSize = maxBeforeSize ?? totalSize;
-  const safeMinAfterSize = Math.max(0, minAfterSize ?? 0);
-  const safeMaxAfterSize = maxAfterSize ?? totalSize;
-
-  const minAllowedBeforeSize = Math.max(safeMinBeforeSize, totalSize - safeMaxAfterSize, 0);
-  const maxAllowedBeforeSize = Math.min(safeMaxBeforeSize, totalSize - safeMinAfterSize, totalSize);
+  const { min: minAllowedBeforeSize, max: maxAllowedBeforeSize } = getBeforeRange({
+    totalSize,
+    minBeforeSize,
+    maxBeforeSize,
+    minAfterSize,
+    maxAfterSize,
+  });
 
   if (minAllowedBeforeSize > maxAllowedBeforeSize) {
     return { beforeSize, afterSize, snappedPoint: null };
