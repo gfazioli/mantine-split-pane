@@ -1,8 +1,32 @@
+import { Kbd } from '@mantine/core';
+
 ## Upgrade guide
 
 This page collects the **breaking changes** and **migration steps** for each major version of `@gfazioli/mantine-split-pane`. If you are starting a new project, you can skip this page — everything here is about updating existing code from an older version.
 
 New features introduced in a release (that do not break anything) are **not** listed here. See the [GitHub Releases](https://github.com/gfazioli/mantine-split-pane/releases) page or the newsletter for the full changelog.
+
+## v4.3.0
+
+v4.3.0 is a minor release: no prop, type or export changes or goes away, and a `Split` that sets none of the new props resizes as before. One thing changes for assistive technologies, and for the tests that find a resizer the same way.
+
+### Behavior change: the resizer is a separator
+
+`Split.Resizer` still renders a `<button>` element, now with `role="separator"`, `aria-orientation`, `aria-controls` and its value in percent, as the [window splitter pattern](https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/) asks. Screen readers announce a separator and its position instead of a button, and queries by role follow:
+
+```tsx
+// Before
+screen.getByRole('button', { name: 'Resize' });
+
+// After
+screen.getByRole('separator', { name: 'Resize' });
+```
+
+A `role` you pass to `Split.Resizer` yourself still wins. CSS that selects `button` is not affected.
+
+### Also new on the keyboard
+
+<Kbd>Home</Kbd> and <Kbd>End</Kbd> on a focused resizer now resize the panes. They used to scroll the page.
 
 ## v4.1.2
 
