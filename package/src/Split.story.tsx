@@ -1451,3 +1451,25 @@ export function RightToLeft(props: SplitProps) {
     </DirectionProvider>
   );
 }
+
+/** Drag a resizer past its neighbour's minimum: the space comes from the pane after it */
+export function Redistribute(props: SplitProps) {
+  return (
+    <Stack>
+      {(['none', 'nearest', 'equal'] as const).map((redistribute) => (
+        <Box key={redistribute}>
+          <Title order={4}>{redistribute}</Title>
+          <Split {...props} autoResizers redistribute={redistribute}>
+            {[1, 2, 3, 4].map((pane) => (
+              <Split.Pane key={pane} initialWidth="25%" minWidth={80}>
+                <Paper withBorder p="md">
+                  Pane {pane}
+                </Paper>
+              </Split.Pane>
+            ))}
+          </Split>
+        </Box>
+      ))}
+    </Stack>
+  );
+}

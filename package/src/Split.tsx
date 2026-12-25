@@ -11,6 +11,7 @@ import {
 import { useIsomorphicEffect, useMergedRef, useResizeObserver } from '@mantine/hooks';
 import React, { cloneElement, isValidElement, useMemo, useState } from 'react';
 import { SplitDynamic } from './Dynamic';
+import type { SplitRedistribute } from './engine/move';
 import { createSplitEngine, type SplitEngineOptions } from './engine/split-engine';
 import { useResponsiveValue } from './hooks/use-responsive-value';
 import { useSplitResizerOrientation } from './hooks/use-split-resizer-orientation';
@@ -49,6 +50,16 @@ export interface SplitBaseProps extends SplitResizerContextProps {
    */
   autoResizers?: boolean;
 
+  /**
+   * How a resizer borrows space from the panes past its neighbour, with three panes or more.
+   * `'none'` (default): only the two panes around it change size.
+   * `'nearest'`: once its neighbour has nothing left to give, the space comes from the next pane.
+   * `'equal'`: every pane the resizer moves towards gives an equal share.
+   * A function returns the size of every pane in pixels; the snap points and the collapse
+   * thresholds are then up to it. Dragging, the arrow keys, Home and End all follow it.
+   */
+  redistribute?: SplitRedistribute;
+
   /** Split children — typically `Split.Pane` and `Split.Resizer` elements */
   children: React.ReactNode;
 }
@@ -72,6 +83,7 @@ export type SplitFactory = Factory<{
 const defaultProps: Partial<SplitProps> = {
   inline: false,
   autoResizers: false,
+  redistribute: 'none',
   ...splitPaneResizerDefaultProps,
 };
 
@@ -87,6 +99,7 @@ export const Split = factory<SplitFactory>((_props) => {
   const {
     inline,
     autoResizers,
+    redistribute,
 
     orientation: propOrientation,
     opacity,
@@ -244,6 +257,7 @@ export const Split = factory<SplitFactory>((_props) => {
 
   const engineOptions: SplitEngineOptions = {
     orientation,
+    redistribute,
     getPanes: () => paneRefs.map((paneRef) => paneRef.current),
   };
   const [engine] = useState(() => createSplitEngine(engineOptions));

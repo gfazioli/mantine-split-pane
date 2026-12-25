@@ -1,21 +1,22 @@
 import { getPaneInternals, type SplitPaneCollapseSettings } from '../Pane/pane-internals';
 import type { SplitPaneHandlers } from '../Pane/SplitPane';
 import type { SplitResizerOrientationValue } from '../Resizer/SplitResizer';
+import type { MovePane, SplitRedistribute } from './move';
 import type { SplitAxis } from './pane-controller';
 
 /** A mounted pane read at one moment: its size and limits in pixels along the split axis */
-export interface PaneState {
+export interface PaneState extends MovePane {
   handle: SplitPaneHandlers;
   element: HTMLDivElement;
-  size: number;
-  min: number | undefined;
-  max: number | undefined;
   /** The collapse settings, `undefined` when the pane is not collapsible */
   collapse: SplitPaneCollapseSettings | undefined;
 }
 
 export interface SplitEngineOptions {
   orientation: SplitResizerOrientationValue;
+
+  /** How a resizer borrows space from the panes past its neighbour, `'none'` by default */
+  redistribute?: SplitRedistribute;
 
   /** The split's panes in order, `null` for one that is not mounted */
   getPanes: () => Array<SplitPaneHandlers | null | undefined>;
@@ -41,6 +42,8 @@ export interface SplitEngine {
    * document) or from a `dir` attribute anywhere above
    */
   isReversed: () => boolean;
+
+  getRedistribute: () => SplitRedistribute;
 
   /** The mounted panes, in order */
   readPanes: () => PaneState[];
@@ -107,6 +110,8 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
       options.orientation === 'vertical' &&
       !!container &&
       window.getComputedStyle(container).direction === 'rtl',
+
+    getRedistribute: () => options.redistribute ?? 'none',
 
     readPanes,
 
