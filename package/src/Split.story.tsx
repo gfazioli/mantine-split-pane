@@ -14,6 +14,7 @@ import type { PaneConfig } from './Dynamic';
 import type { SplitPaneHandlers } from './Pane/SplitPane';
 import { SPLIT_PANE_RESIZE_SIZES } from './Resizer/SplitResizer';
 import { Split, type SplitProps } from './Split';
+import { useSplit } from './use-split/use-split';
 
 export default {
   title: 'Split',
@@ -1470,6 +1471,66 @@ export function Redistribute(props: SplitProps) {
           </Split>
         </Box>
       ))}
+    </Stack>
+  );
+}
+
+export function ControlledSizes(props: SplitProps) {
+  const [sizes, setSizes] = useState<Array<number | string>>(['25%', '50%', '25%']);
+  const [locked, setLocked] = useState(false);
+
+  return (
+    <Stack>
+      <Group>
+        <Button onClick={() => setSizes(['25%', '50%', '25%'])}>25 / 50 / 25</Button>
+        <Button onClick={() => setSizes([120, '20rem', 200])}>120px / 20rem / 200px</Button>
+        <Button variant={locked ? 'filled' : 'default'} onClick={() => setLocked(!locked)}>
+          Refuse every change
+        </Button>
+      </Group>
+      <Split {...props} autoResizers sizes={sizes} onSizesChange={locked ? undefined : setSizes}>
+        {[1, 2, 3].map((pane) => (
+          <Split.Pane key={pane} minWidth={80}>
+            <Paper withBorder p="md">
+              Pane {pane}
+            </Paper>
+          </Split.Pane>
+        ))}
+      </Split>
+      <Code>{JSON.stringify(sizes)}</Code>
+    </Stack>
+  );
+}
+
+export function Headless() {
+  const split = useSplit({
+    panes: [
+      { initialSize: 160, min: 80, collapsible: true, collapsedSize: 24 },
+      { initialSize: 240, min: 80 },
+      { grow: true, min: 80 },
+    ],
+    redistribute: 'nearest',
+  });
+
+  return (
+    <Stack>
+      <div ref={split.ref} style={{ display: 'flex', height: 200, border: '1px solid gray' }}>
+        {split.sizes.map((size, index) => (
+          <React.Fragment key={index}>
+            <div {...split.getPaneProps({ index })}>{Math.round(size)}</div>
+            {index < split.sizes.length - 1 && (
+              <div
+                {...split.getResizerProps({ index })}
+                style={{ ...split.getResizerProps({ index }).style, width: 8, background: 'gray' }}
+              />
+            )}
+          </React.Fragment>
+        ))}
+      </div>
+      <Group>
+        <Button onClick={() => split.toggleCollapse(0)}>Toggle the first pane</Button>
+        <Button onClick={split.reset}>Reset</Button>
+      </Group>
     </Stack>
   );
 }
