@@ -283,6 +283,59 @@ function setupStatefulSplit() {
   };
 }
 
+/**
+ * Three panes of 200 pixels around 10 pixel resizers, 200 across. `drag(i, delta)` presses the
+ * resizer `i` at its centre and returns `to(delta)`, which moves the pointer that far from there.
+ */
+function setupThreePanes(
+  splitProps: TestSplitProps = {},
+  paneProps: [TestPaneProps?, TestPaneProps?, TestPaneProps?] = []
+) {
+  render(
+    <Split autoResizers {...splitProps}>
+      {[0, 1, 2].map((i) => (
+        <Split.Pane key={i} initialWidth={200} minWidth={100} {...paneProps[i]}>
+          Pane {i + 1}
+        </Split.Pane>
+      ))}
+    </Split>
+  );
+
+  return wireThreePanes();
+}
+
+function wireThreePanes() {
+  const resizers = screen.getAllByLabelText('Resize');
+  const panes = [
+    resizers[0].previousElementSibling,
+    resizers[1].previousElementSibling,
+    resizers[1].nextElementSibling,
+  ] as HTMLDivElement[];
+  const width = (i: number) => getNumericStyleSize(panes[i].style.width, 200);
+
+  panes.forEach((pane) => mockPaneRect(pane, 200, 200));
+  resizers.forEach((resizer, i) => {
+    resizer.style.width = '10px';
+    mockResizerRect(resizer, () => (i === 0 ? width(0) : width(0) + 10 + width(1)), 10, 200);
+  });
+
+  return {
+    panes,
+    resizers,
+    sizes: () => panes.map((_, i) => width(i)),
+    drag: (i: number) => {
+      const rect = resizers[i].getBoundingClientRect();
+      const start = rect.left + rect.width / 2;
+      fireEvent.mouseDown(resizers[i], { clientX: start, clientY: 0 });
+      return (delta: number) => fireEvent.mouseMove(document, { clientX: start + delta });
+    },
+    key: (i: number, code: string) => {
+      resizers[i].focus();
+      fireEvent.keyDown(resizers[i], { key: code, code });
+    },
+  };
+}
+
 function setupHorizontalSplit(
   splitProps: TestSplitProps = {},
   resizerProps: TestResizerProps = {}
@@ -1228,7 +1281,7 @@ describe('Split', () => {
       expect(sizes()).toEqual(['350px', '650px']);
     });
 
-    it('follows the direction Mantine sets on the document', () => {
+    it('follows the direction Mantine sets on the document', async () => {
       const setter = { setDirection: (_dir: 'ltr' | 'rtl') => {} };
       function Direction({ children }: { children?: React.ReactNode }) {
         setter.setDirection = useDirection().setDirection;
@@ -1243,7 +1296,8 @@ describe('Split', () => {
 
       press(resizer, 'ArrowRight');
       expect(sizes()).toEqual(['350px', '650px']);
-      act(() => setter.setDirection('rtl'));
+      // Async: the provider hears about its own change of the document from a mutation observer
+      await act(async () => setter.setDirection('rtl'));
       press(resizer, 'ArrowRight');
       expect(sizes()).toEqual(['300px', '700px']);
     });
@@ -1253,6 +1307,144 @@ describe('Split', () => {
       const { resizer, sizes } = setupRtl({ step: 50 }, (split) => <div dir="ltr">{split}</div>);
       press(resizer, 'ArrowRight');
       expect(sizes()).toEqual(['350px', '650px']);
+    });
+  });
+
+  describe('space redistribution (#59)', () => {
+    it('stops at the neighbour by default', () => {
+      const { drag, sizes } = setupThreePanes();
+      drag(0)(150);
+      expect(sizes()).toEqual([300, 100, 200]);
+    });
+
+    it('borrows from the pane past the neighbour with nearest, and gives it back on the way', () => {
+      const { drag, sizes } = setupThreePanes({ redistribute: 'nearest' });
+      const to = drag(0);
+      to(80);
+      expect(sizes()).toEqual([280, 120, 200]);
+      to(150);
+      expect(sizes()).toEqual([350, 100, 150]);
+      to(80);
+      expect(sizes()).toEqual([280, 120, 200]);
+      to(-50);
+      expect(sizes()).toEqual([150, 250, 200]);
+      to(0);
+      expect(sizes()).toEqual([200, 200, 200]);
+    });
+
+    it('takes equal shares with equal, towards the first pane too', () => {
+      const { drag, sizes } = setupThreePanes({ redistribute: 'equal' });
+      drag(1)(-60);
+      expect(sizes()).toEqual([170, 170, 260]);
+    });
+
+    it('follows the arrow keys, Home and End, and gives the resizer that range', () => {
+      const { key, sizes, resizers } = setupThreePanes({ redistribute: 'nearest', step: 150 });
+      key(0, 'ArrowRight');
+      expect(sizes()).toEqual([350, 100, 150]);
+      expect(resizers[0]).toHaveAttribute('aria-valuemax', '67');
+      key(0, 'End');
+      expect(sizes()).toEqual([400, 100, 100]);
+      key(0, 'Home');
+      expect(sizes()).toEqual([100, 400, 100]);
+    });
+
+    it('reports the resize to a farther pane once the drag reaches it', () => {
+      const events = { onResizeStart: jest.fn(), onResizing: jest.fn(), onResizeEnd: jest.fn() };
+      const { drag } = setupThreePanes({ redistribute: 'nearest' }, [{}, {}, events]);
+
+      const to = drag(0);
+      to(80);
+      expect(events.onResizeStart).not.toHaveBeenCalled();
+      to(150);
+      to(160);
+      fireEvent.mouseUp(document);
+
+      expect(events.onResizeStart).toHaveBeenCalledTimes(1);
+      expect(events.onResizing).toHaveBeenLastCalledWith({ width: 140, height: 200 });
+      expect(events.onResizeEnd).toHaveBeenCalledTimes(1);
+      expect(events.onResizeEnd).toHaveBeenCalledWith({ width: 140, height: 200 });
+    });
+
+    it('collapses the neighbour, then borrows from the next pane, and undoes both on the way back', () => {
+      const onCollapseChange = jest.fn();
+      const paneRef = React.createRef<SplitPaneHandlers>();
+      const { drag, sizes } = setupThreePanes({ redistribute: 'nearest' }, [
+        {},
+        { collapsible: true, onCollapseChange, ref: paneRef },
+        {},
+      ]);
+
+      const to = drag(0);
+      to(120);
+      expect(sizes()).toEqual([400, 0, 200]);
+      to(230);
+      expect(sizes()).toEqual([430, 0, 170]);
+      to(50);
+      expect(sizes()).toEqual([250, 150, 200]);
+      expect(onCollapseChange.mock.calls).toEqual([[true], [false]]);
+
+      to(120);
+      fireEvent.mouseUp(document);
+      act(() => paneRef.current!.expand!());
+      expect(sizes()).toEqual([200, 200, 200]);
+    });
+
+    it('does not flicker a pane that collapsed at its edge', () => {
+      const onCollapseChange = jest.fn();
+      const { drag, sizes } = setupThreePanes({ redistribute: 'nearest' }, [
+        {},
+        { collapsible: true, minWidth: 0, onCollapseChange },
+        {},
+      ]);
+      const to = drag(0);
+      to(200);
+      to(199);
+      to(198);
+      expect(sizes()).toEqual([400, 0, 200]);
+      expect(onCollapseChange).toHaveBeenCalledTimes(1);
+      to(190);
+      expect(sizes()).toEqual([390, 10, 200]);
+    });
+
+    it('hands a custom function the drag from its start', () => {
+      const redistribute = jest.fn(({ sizes, delta }) => [
+        sizes[0] + delta,
+        sizes[1],
+        sizes[2] - delta,
+      ]);
+      const { drag, sizes } = setupThreePanes({ redistribute });
+      const to = drag(0);
+      to(30);
+      to(60);
+      expect(sizes()).toEqual([260, 200, 140]);
+      expect(redistribute).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sizes: [200, 200, 200], resizerIndex: 0, delta: 60 })
+      );
+    });
+
+    it('snaps while it borrows', () => {
+      const { drag, sizes } = setupThreePanes({ redistribute: 'nearest', snapPoints: [350] });
+      drag(0)(144);
+      expect(sizes()).toEqual([350, 100, 150]);
+    });
+
+    it('works with the panes of Split.Dynamic', () => {
+      render(
+        <Split redistribute="nearest">
+          {Split.Dynamic({
+            panes: ['a', 'b', 'c'].map((id) => ({
+              id,
+              content: id,
+              initialWidth: 200,
+              minWidth: 100,
+            })),
+          })}
+        </Split>
+      );
+      const { drag, sizes } = wireThreePanes();
+      drag(0)(150);
+      expect(sizes()).toEqual([350, 100, 150]);
     });
   });
 

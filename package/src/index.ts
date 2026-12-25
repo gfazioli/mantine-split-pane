@@ -1,6 +1,13 @@
 export { Split } from './Split';
 export type { SplitCssVariables, SplitFactory, SplitProps } from './Split';
 
+export type {
+  SplitRedistribute,
+  SplitRedistributeContext,
+  SplitRedistributeFn,
+  SplitRedistributePane,
+} from './engine/move';
+
 export { SplitPane } from './Pane/SplitPane';
 export type {
   SPLIT_PANE_SIZE,

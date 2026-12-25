@@ -6,23 +6,13 @@ import {
   type SplitResizerLink,
 } from '../Pane/pane-internals';
 import type { SPLIT_PANE_SIZE, SplitPaneHandlers } from '../Pane/SplitPane';
-import {
-  endsCollapsed,
-  getExpandSize,
-  getKeyboardDelta,
-  pickCollapseSide,
-  resolveCollapse,
-} from '../Resizer/collapse';
-import {
-  calculateSnappedPaneSizes,
-  getBeforeRange,
-  type NormalizeSnapPointsResult,
-  type SnapReference,
-} from '../Resizer/snap';
+import { endsCollapsed, getExpandSize, pickCollapseSide } from '../Resizer/collapse';
+import type { NormalizeSnapPointsResult, SnapReference } from '../Resizer/snap';
 import type {
   SPLIT_PANE_RESIZE_SIZES,
   SplitResizerOrientationValue,
 } from '../Resizer/SplitResizer';
+import { getReach, resolveLimit, resolveMove, type SplitRedistribute } from './move';
 import type { SplitAxis } from './pane-controller';
 import { getSplitAxis, readPane, type PaneState, type SplitEngine } from './split-engine';
 
@@ -84,6 +74,14 @@ export interface ResizerController {
   };
 }
 
+/** The panes a move can touch, and the resizer's place among them */
+interface Around {
+  panes: PaneState[];
+  /** The resizer sits between the panes `index` and `index + 1` */
+  index: number;
+  redistribute: SplitRedistribute;
+}
+
 /** The point of a mouse event, or the first touch of a touch event */
 function getPoint(event: MouseEvent | TouchEvent | React.MouseEvent | React.TouchEvent) {
   return 'touches' in event ? event.touches[0] : event;
@@ -103,8 +101,11 @@ export function createResizerController(
   let lastSnappedPoint: number | null = null;
   let isSnapping = false;
 
-  // The sizes the panes had when the drag started: a pane the drag collapses expands back to it
-  let dragStartSizes: { before: number; after: number } | null = null;
+  // The panes when the drag started: one the drag collapses expands back to its size then, and a
+  // drag that redistributes space is measured from there
+  const dragStart = new Map<SplitPaneHandlers, { size: number; collapsed: boolean }>();
+  // The panes past the two around the resizer that the drag has moved
+  const borrowedFrom = new Set<SplitPaneHandlers>();
   // Where the pointer took hold of the resizer, from its centre: a drag is measured from that
   // point, so a press off the centre neither jumps the panes nor collapses a pane at its threshold
   let grabOffset = 0;
@@ -173,141 +174,144 @@ export function createResizerController(
     );
   };
 
-  /** The two panes around the resizer with their limits, `null` until both are mounted */
-  const readPair = () => {
+  /**
+   * The panes a move can touch: the two around the resizer, or the whole split when it
+   * redistributes space. `null` until the two are mounted.
+   */
+  const readAround = (): Around | null => {
     const axis = getAxis();
+    const redistribute = options.engine.getRedistribute();
+
+    if (redistribute !== 'none') {
+      const panes = options.engine.readPanes();
+      const index = panes.findIndex((pane) => pane.handle === options.getBefore());
+
+      if (index !== -1 && panes[index + 1]?.handle === options.getAfter()) {
+        return { panes, index, redistribute };
+      }
+    }
+
     const before = readPane(options.getBefore(), axis);
     const after = readPane(options.getAfter(), axis);
-    return before && after ? { before, after } : null;
+    return before && after ? { panes: [before, after], index: 0, redistribute: 'none' } : null;
   };
 
-  /** Hands the two panes their next sizes: reports them, then writes them to the DOM */
+  /**
+   * Hands the panes their next sizes: reports them, then writes them to the DOM. The two panes
+   * around the resizer always hear about it, the others when their size changes.
+   */
   const applySizes = (
-    { before, after }: { before: PaneState; after: PaneState },
-    next: { beforeSize: number; afterSize: number; collapsedSide?: 'before' | 'after' },
+    { panes, index }: Around,
+    { sizes, collapsedIndex }: { sizes: number[]; collapsedIndex?: number },
     mode: 'pointer' | 'keyboard'
   ) => {
     const axis = getAxis();
-    const beforePaneSizes = toPaneSize(before.element, next.beforeSize);
-    const afterPaneSizes = toPaneSize(after.element, next.afterSize);
+    const moves = panes
+      .map((pane, i) => ({
+        pane,
+        size: sizes[i],
+        collapsed: i === collapsedIndex || endsCollapsed(pane.collapse, sizes[i]),
+        adjacent: i === index || i === index + 1,
+        reported: toPaneSize(pane.element, sizes[i]),
+      }))
+      .filter(({ pane, size, adjacent }) => adjacent || Math.abs(size - pane.size) > 0.01);
+    const [before, after] = moves.filter(({ adjacent }) => adjacent);
 
-    before.handle.onResizing?.(beforePaneSizes);
-    after.handle.onResizing?.(afterPaneSizes);
-
-    options.onResizing?.({
-      beforePane: beforePaneSizes,
-      afterPane: afterPaneSizes,
+    moves.forEach(({ pane, adjacent, reported }) => {
+      if (mode === 'pointer' && !adjacent && !borrowedFrom.has(pane.handle)) {
+        borrowedFrom.add(pane.handle);
+        pane.handle.onResizeStart?.();
+      }
+      pane.handle.onResizing?.(reported);
     });
 
-    before.element.style[axis] = `${next.beforeSize}px`;
-    after.element.style[axis] = `${next.afterSize}px`;
+    options.onResizing?.({ beforePane: before.reported, afterPane: after.reported });
 
-    const startSizes = mode === 'pointer' ? dragStartSizes : null;
-    syncCollapsed(
-      before.handle,
-      next.collapsedSide === 'before' || endsCollapsed(before.collapse, next.beforeSize),
-      startSizes?.before ?? before.size,
-      before.collapse?.collapsedSize
-    );
-    syncCollapsed(
-      after.handle,
-      next.collapsedSide === 'after' || endsCollapsed(after.collapse, next.afterSize),
-      startSizes?.after ?? after.size,
-      after.collapse?.collapsedSize
-    );
+    moves.forEach(({ pane, size }) => {
+      pane.element.style[axis] = `${size}px`;
+    });
+
+    moves.forEach(({ pane, collapsed }) => {
+      const startSize = mode === 'pointer' ? dragStart.get(pane.handle)?.size : undefined;
+      syncCollapsed(pane.handle, collapsed, startSize ?? pane.size, pane.collapse?.collapsedSize);
+    });
+  };
+
+  /**
+   * A drag that redistributes space is worked out from the panes as they were when it started, so
+   * the way back gives every pane its space again. A pane the drag itself has collapsed opens a few
+   * pixels later than it closed, or it would flicker on pointer jitter.
+   */
+  const fromDragStart = ({ panes, index, redistribute }: Around, delta: number) => {
+    const moved = panes
+      .slice(0, index + 1)
+      .reduce((sum, pane) => sum + pane.size - (dragStart.get(pane.handle)?.size ?? pane.size), 0);
+
+    return {
+      index,
+      redistribute,
+      delta: delta + moved,
+      panes: panes.map((pane) => {
+        const start = dragStart.get(pane.handle);
+        const { collapse } = pane;
+
+        return {
+          ...pane,
+          size: start?.size ?? pane.size,
+          collapse: collapse && {
+            ...collapse,
+            collapsed: start?.collapsed ?? collapse.collapsed,
+            threshold:
+              collapse.collapsed && !start?.collapsed
+                ? getExpandSize(collapse)
+                : collapse.threshold,
+          },
+        };
+      }),
+    };
   };
 
   /**
    * Moves the resizer by `delta` pixels along the split axis, enforcing each pane's min/max, the
    * snap points and the collapse thresholds. Used by both pointer drag and the arrow keys.
    *
-   * @param delta - The pixel offset to apply (positive = move right or down)
+   * @param delta - The pixel offset to apply (positive = move towards the last pane)
    * @param mode - `pointer` follows the pointer; `keyboard` jumps over a collapsible pane's dead
    * zone, to open it or to collapse it
    */
   const processSize = (delta: number, mode: 'pointer' | 'keyboard') => {
-    const pair = readPair();
-    if (!pair) {
+    const around = readAround();
+    if (!around) {
       return;
     }
 
-    const { before, after } = pair;
-    const collapseInput = {
-      beforeSize: before.size,
-      afterSize: after.size,
-      delta,
-      before: before.collapse,
-      after: after.collapse,
-    };
-    const nextDelta =
-      mode === 'keyboard'
-        ? getKeyboardDelta({ ...collapseInput, beforeMin: before.min, afterMin: after.min })
-        : delta;
-    const collapse = resolveCollapse({ ...collapseInput, delta: nextDelta });
-
-    if (collapse) {
-      reportSnap(null);
-      applySizes(pair, { ...collapse, collapsedSide: collapse.side }, mode);
-      return;
-    }
-
-    const next = calculateSnappedPaneSizes({
-      beforeSize: before.size,
-      afterSize: after.size,
-      delta: nextDelta,
-      minBeforeSize: before.min,
-      maxBeforeSize: before.max,
-      minAfterSize: after.min,
-      maxAfterSize: after.max,
-      snapPoints: options.snap.snapPoints,
-      snapTolerance: options.snap.snapTolerance,
+    const next = resolveMove({
+      ...(mode === 'pointer' && around.redistribute !== 'none'
+        ? fromDragStart(around, delta)
+        : { ...around, delta }),
+      keyboard: mode === 'keyboard',
+      snap: options.snap,
       snapFrom: options.snapFrom,
     });
 
     reportSnap(next.snappedPoint);
-    applySizes(pair, next, mode);
-  };
-
-  /**
-   * The sizes the pane before the resizer can reach without collapsing or opening a pane, its
-   * current size included, as Mantine's Splitter reports them. A collapsed pane does not move.
-   */
-  const getReach = ({ before, after }: { before: PaneState; after: PaneState }) => {
-    if (before.collapse?.collapsed || after.collapse?.collapsed) {
-      return { min: before.size, max: before.size };
-    }
-
-    const range = getBeforeRange({
-      totalSize: before.size + after.size,
-      minBeforeSize: before.min,
-      maxBeforeSize: before.max,
-      minAfterSize: after.min,
-      maxAfterSize: after.max,
-    });
-
-    return range.min > range.max
-      ? { min: before.size, max: before.size }
-      : { min: Math.min(range.min, before.size), max: Math.max(range.max, before.size) };
+    applySizes(around, next, mode);
   };
 
   /** Home and End: moves the resizer as far as it goes, past any snap point */
   const moveToLimit = (limit: 'min' | 'max') => {
-    const pair = readPair();
-    if (!pair) {
+    const around = readAround();
+    if (!around) {
       return;
     }
 
-    const beforeSize = getReach(pair)[limit];
-    if (beforeSize === pair.before.size) {
+    const sizes = resolveLimit(around, limit);
+    if (sizes.every((size, i) => size === around.panes[i].size)) {
       return;
     }
 
     reportSnap(null);
-    applySizes(
-      pair,
-      { beforeSize, afterSize: pair.before.size + pair.after.size - beforeSize },
-      'keyboard'
-    );
+    applySizes(around, { sizes }, 'keyboard');
   };
 
   /**
@@ -491,7 +495,7 @@ export function createResizerController(
     }
 
     dragging = false;
-    dragStartSizes = null;
+    dragStart.clear();
 
     document.removeEventListener('mousemove', handleMove);
     document.removeEventListener('mouseup', endDrag);
@@ -514,6 +518,11 @@ export function createResizerController(
     options.onResizeEnd?.({ beforePane: beforePaneSizes, afterPane: afterPaneSizes });
     panes.before.onResizeEnd?.(beforePaneSizes);
     panes.after.onResizeEnd?.(afterPaneSizes);
+    borrowedFrom.forEach((handle) => {
+      if (handle.splitPane) {
+        handle.onResizeEnd?.(measurePane(handle.splitPane));
+      }
+    });
     options.engine.syncAria();
   };
 
@@ -532,10 +541,11 @@ export function createResizerController(
     event.preventDefault();
     event.stopPropagation();
 
-    const panes = getPanes();
-    dragStartSizes = panes
-      ? { before: getSize(panes.beforePane), after: getSize(panes.afterPane) }
-      : null;
+    dragStart.clear();
+    borrowedFrom.clear();
+    readAround()?.panes.forEach(({ handle, size }) =>
+      dragStart.set(handle, { size, collapsed: !!handle.isCollapsed?.() })
+    );
     const point = getPoint(event);
     const offset = point ? getPointerOffset(point) : 0;
     grabOffset = Number.isFinite(offset) ? offset : 0;
@@ -667,19 +677,17 @@ export function createResizerController(
   };
 
   const syncAria = (panes: PaneState[]) => {
-    const beforeHandle = options.getBefore();
-    const index = panes.findIndex((pane) => pane.handle === beforeHandle);
+    const index = panes.findIndex((pane) => pane.handle === options.getBefore());
     const before = panes[index];
-    const after = panes[index + 1];
 
-    if (!element || !before || !after || after.handle !== options.getAfter()) {
+    if (!element || !before || panes[index + 1]?.handle !== options.getAfter()) {
       return;
     }
 
     // The position of the separator: the size of the pane before it, over all the panes
     const total = panes.reduce((sum, pane) => sum + pane.size, 0);
     const toPercent = (size: number) => String(total > 0 ? Math.round((size / total) * 100) : 0);
-    const reach = getReach({ before, after });
+    const reach = getReach({ panes, index, redistribute: options.engine.getRedistribute() });
 
     element.setAttribute('aria-valuenow', toPercent(before.size));
     element.setAttribute('aria-valuemin', toPercent(reach.min));
