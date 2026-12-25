@@ -379,8 +379,8 @@ export function useSplit(options: UseSplitOptions): UseSplitReturnValue {
 
     return {
       ref: entries.get(key)!.pane.setElement as React.RefCallback<HTMLElement>,
-      // Encoded: an id takes no spaces, and two panes never end up with the same one
-      id: `${baseId}pane-${encodeURIComponent(key)}`,
+      // By position: a pane's own `id` is any string, and an id attribute is not
+      id: `${baseId}pane-${index}`,
       // A collapsed pane keeps its collapsed size, even a grow pane
       style: { flex: collapsed ? 'none' : flex, overflow: 'hidden' },
       'data-orientation': orientation,

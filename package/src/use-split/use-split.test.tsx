@@ -61,12 +61,15 @@ function mockLayout() {
  */
 function mockContainerResize() {
   const observers: ResizeObserverCallback[] = [];
+  const containers: Element[] = [];
   const OriginalResizeObserver = window.ResizeObserver;
   window.ResizeObserver = class {
     constructor(callback: ResizeObserverCallback) {
       observers.push(callback);
     }
-    observe() {}
+    observe(element: Element) {
+      containers.push(element);
+    }
     unobserve() {}
     disconnect() {}
   } as unknown as typeof ResizeObserver;
@@ -87,6 +90,9 @@ function mockContainerResize() {
         bottom: 200,
         right: width,
       };
+      containers.forEach((container) => {
+        container.getBoundingClientRect = () => contentRect as DOMRect;
+      });
       act(() =>
         observers.forEach((callback) =>
           callback([{ contentRect } as ResizeObserverEntry], {} as ResizeObserver)

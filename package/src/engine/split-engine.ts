@@ -1,13 +1,12 @@
 import {
   getPaneInternals,
   type SplitPaneCollapseSettings,
-  type SplitPaneInternals,
   type SplitPaneSnapshot,
 } from '../Pane/pane-internals';
 import type { SPLIT_PANE_SIZE, SplitPaneHandlers } from '../Pane/SplitPane';
 import type { SplitResizerOrientationValue } from '../Resizer/SplitResizer';
 import type { MovePane, SplitRedistribute } from './move';
-import type { PaneSize, SplitAxis } from './pane-controller';
+import { collapsesAt, isPercentageValue, type PaneSize, type SplitAxis } from './pane-controller';
 
 /** A mounted pane read at one moment: its size and limits in pixels along the split axis */
 export interface PaneState extends MovePane {
@@ -114,6 +113,13 @@ export interface SplitEngine {
   /** Whether a change is open: the panes are moving, and their final sizes are still to come */
   isChanging: () => boolean;
 
+  /**
+   * Writes the panes in one step. When that moves the container too (rows with no height are as
+   * tall as their panes), their shares are taken again of what it has become: following it with the
+   * old ones would make it grow without end.
+   */
+  writePanes: (write: () => void) => void;
+
   /** Runs `change` between `beginChange` and `endChange` */
   change: (change: () => void) => void;
 
@@ -127,27 +133,30 @@ export interface SplitEngine {
   applyControlledSizes: () => void;
 
   /** The size a pane had in the first controlled `sizes` for these panes, where a reset goes */
-  getFirstSize: (handle: SplitPaneHandlers) => PaneSize | undefined;
+  getFirstSize: (handle: SplitPaneHandlers) => ControlledSize | undefined;
 
   /** Whether the parent holds the sizes */
   isControlled: () => boolean;
 
   /**
-   * The part of a container's `size` its panes share: all of it, or in a controlled split what the
-   * resizers and the gaps leave, so percentages that add up to 100 fill it exactly
+   * What the panes' shares are taken of, `0` when the container is hidden: all of it (`size` when
+   * the caller has measured it), or in a controlled split what the resizers, the gaps, the padding
+   * and the collapsed panes leave, so percentages that add up to 100 fill it exactly
    */
-  getSpace: (size: number) => number;
+  getSpace: (size?: number) => number;
 
-  /**
-   * The controlled size of a pane, `undefined` when it has none, and the pane as it was when the
-   * parent hands back a layout the split reported
-   */
-  getControlledSize: (
-    handle: SplitPaneHandlers
-  ) => { size: PaneSize; snapshot?: SplitPaneSnapshot } | undefined;
+  /** The controlled size of a pane, `undefined` when it has none */
+  getControlledSize: (handle: SplitPaneHandlers) => ControlledSize | undefined;
 
   /** What `splitRef` receives: one object for the engine's lifetime */
   handlers: SplitHandlers;
+}
+
+/** A size the parent holds */
+interface ControlledSize {
+  size: PaneSize;
+  /** In pixels, `undefined` when it cannot be told: a percentage of a hidden container */
+  target: number | undefined;
 }
 
 /** The panes at the start of a change */
@@ -155,8 +164,11 @@ interface Change {
   sizes: number[];
   controlled: string | undefined;
   /** The panes before it, for a controlled split: only that one can refuse the change */
-  panes: Array<{ pane: SplitPaneInternals; snapshot: SplitPaneSnapshot }>;
+  panes: Snapshots;
 }
+
+/** The panes as they were, in order, `undefined` for one that was not mounted */
+type Snapshots = Array<SplitPaneSnapshot | undefined>;
 
 function differ(a: number[], b: number[]) {
   return a.length !== b.length || a.some((size, index) => Math.abs(size - b[index]) > 0.01);
@@ -166,14 +178,25 @@ export function getSplitAxis(orientation: SplitResizerOrientationValue): SplitAx
   return orientation === 'vertical' ? 'width' : 'height';
 }
 
+/** The room the container leaves inside its padding and border */
+function getInnerSize(element: Element, axis: SplitAxis, size: number) {
+  const style = window.getComputedStyle(element);
+  const edges = axis === 'width' ? ['left', 'right'] : ['top', 'bottom'];
+  const read = (property: string) => parseFloat(style.getPropertyValue(property)) || 0;
+  return edges.reduce(
+    (inner, edge) => inner - read(`padding-${edge}`) - read(`border-${edge}-width`),
+    size
+  );
+}
+
+function isInFlow(element: Element) {
+  const { display, position } = window.getComputedStyle(element);
+  return display !== 'none' && position !== 'absolute' && position !== 'fixed';
+}
+
 /** The space an element takes in its flex container, margins included */
 function getOuterSize(element: Element, axis: SplitAxis) {
   const style = window.getComputedStyle(element);
-
-  if (style.position === 'absolute' || style.position === 'fixed') {
-    return 0;
-  }
-
   const [start, end] =
     axis === 'width'
       ? [style.marginLeft, style.marginRight]
@@ -209,7 +232,7 @@ export function readPane(
 /** A layout `onSizesChange` reported, and the panes as they were */
 interface ReportedLayout {
   sizes: number[];
-  panes: Array<SplitPaneSnapshot | undefined>;
+  panes: Snapshots;
 }
 
 /** How many reported layouts an engine recognises: a long undo history, arrow keys included */
@@ -232,7 +255,12 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
   // The first controlled sizes for as many panes as there are now
   let first: SplitEngineOptions['sizes'];
   // The controlled sizes the panes were last laid out at, and those panes in order
-  let applied: { key: string; panes: Array<SplitPaneHandlers | null | undefined> } | null = null;
+  let applied: {
+    key: string;
+    panes: Array<SplitPaneHandlers | null | undefined>;
+    /** What their shares were taken of */
+    space: number;
+  } | null = null;
 
   const readPanes = () => {
     const axis = getSplitAxis(options.orientation);
@@ -250,7 +278,74 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
       .map((handle) => handle?.splitPane?.getBoundingClientRect()[axis] ?? 0);
   };
 
-  const getControlledKey = () => options.sizes && JSON.stringify(options.sizes);
+  const getControlledKey = () =>
+    options.sizes && JSON.stringify([options.orientation, options.sizes]);
+
+  const getInternals = () => options.getPanes().map(getPaneInternals);
+
+  const getContainerSize = () =>
+    container?.getBoundingClientRect()[getSplitAxis(options.orientation)] ?? 0;
+
+  /** @param sizes - the layout the panes are about to take, when it is not the one they have */
+  const getSpace = (size = getContainerSize(), sizes?: Array<PaneSize | undefined>) => {
+    if (!options.sizes || !container || size === 0) {
+      return size;
+    }
+
+    const axis = getSplitAxis(options.orientation);
+    const elements = options.getPanes().map((handle) => handle?.splitPane ?? null);
+    const children = [...container.children].filter(isInFlow);
+    const gap = parseFloat(
+      window.getComputedStyle(container)[axis === 'width' ? 'columnGap' : 'rowGap']
+    );
+    const free = children
+      .filter((child) => !elements.some((element) => child.contains(element)))
+      .reduce(
+        (rest, child) => rest - getOuterSize(child, axis),
+        getInnerSize(container, axis, size) - (gap || 0) * Math.max(0, children.length - 1)
+      );
+
+    // A collapsed pane keeps its pixels, as a resizer does. One the layout collapses with a
+    // percentage does not count: that is a share too, of the same whole as the others.
+    const space = getInternals().reduce((rest, pane, index) => {
+      const collapse = pane?.getCollapse(axis);
+      const size = sizes?.[index];
+      const collapsed =
+        size === undefined || size === null
+          ? collapse?.collapsed
+          : !isPercentageValue(size) && collapsesAt(pane?.toPixels(size, free) ?? NaN, collapse);
+      return collapse && collapsed ? rest - collapse.collapsedSize : rest;
+    }, free);
+    return Math.max(0, space);
+  };
+
+  const capturePanes = (): Snapshots => {
+    const space = getSpace();
+    return getInternals().map((pane) => pane?.capture(space));
+  };
+
+  const writePanes = (write: () => void) => {
+    const before = getContainerSize();
+    write();
+    if (Math.abs(getContainerSize() - before) > 0.5) {
+      getInternals().forEach((pane) => pane?.keepRatio());
+    }
+  };
+
+  /** Brings the panes back as they were, scaled if the space they share has changed since */
+  const restorePanes = (snapshots: Snapshots) =>
+    writePanes(() => {
+      const panes = getInternals();
+      panes.forEach((pane, index) => snapshots[index] && pane?.restore(snapshots[index]));
+
+      const space = getSpace();
+      panes.forEach((pane, index) => {
+        const snapshot = snapshots[index];
+        if (snapshot && space > 0 && Math.abs(space - snapshot.space) > 1) {
+          pane?.follow(space);
+        }
+      });
+    });
 
   const syncAria = () => {
     // While the panes change their values can wait: the end of the change brings them up to date
@@ -270,12 +365,7 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
       change = {
         sizes: lastReported,
         controlled: getControlledKey(),
-        panes: options.sizes
-          ? options.getPanes().flatMap((handle) => {
-              const pane = getPaneInternals(handle);
-              return pane ? { pane, snapshot: pane.capture() } : [];
-            })
-          : [],
+        panes: options.sizes ? capturePanes() : [],
       };
     }
   };
@@ -296,12 +386,8 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
       const sizes = getSizes();
       if (differ(sizes, start.sizes)) {
         if (options.sizes) {
-          const panes = options.getPanes().map((handle) => {
-            const pane = getPaneInternals(handle);
-            pane?.keepRatio();
-            return pane?.capture();
-          });
-          reported = [{ sizes, panes }, ...reported].slice(0, REPORTED_LAYOUTS);
+          getInternals().forEach((pane) => pane?.keepRatio());
+          reported = [{ sizes, panes: capturePanes() }, ...reported].slice(0, REPORTED_LAYOUTS);
         }
         options.onSizesChange?.(sizes);
         options.onChanged?.();
@@ -330,12 +416,29 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
 
   /** Measures every pane before it writes any: flexbox moves the others as soon as one changes */
   const applySizes = (sizes: Array<PaneSize | undefined>) => {
+    const panes = getInternals();
     const before = getSizes();
-    options.getPanes().forEach((handle, index) => {
+    const space = getSpace(undefined, sizes);
+    const targets = panes.map((pane, index) => {
       const size = sizes[index];
-      if (size !== undefined && size !== null) {
-        getPaneInternals(handle)?.applySize(size, before[index]);
-      }
+      return size === undefined || size === null ? undefined : pane?.toPixels(size, space);
+    });
+
+    writePanes(() => {
+      const kept = panes.filter((pane, index) => {
+        const size = sizes[index];
+        return (
+          size !== undefined &&
+          size !== null &&
+          pane?.applySize(size, targets[index], before[index]) === false
+        );
+      });
+      // The others share what a pane collapsed by its own percentage has left them
+      const axis = getSplitAxis(options.orientation);
+      const collapsed = panes.some(
+        (pane, index) => isPercentageValue(sizes[index]) && pane?.getCollapse(axis)?.collapsed
+      );
+      (collapsed ? panes : kept).forEach((pane) => pane?.keepRatio());
     });
   };
 
@@ -350,7 +453,10 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
     }
 
     const panes = options.getPanes();
-    const pixels = sizes.map((size, index) => getPaneInternals(panes[index])?.toPixels(size));
+    const space = getSpace(undefined, sizes);
+    const pixels = sizes.map((size, index) =>
+      getPaneInternals(panes[index])?.toPixels(size, space)
+    );
     let nearest: ReportedLayout | undefined;
     let distance = 1;
 
@@ -370,30 +476,33 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
     return nearest;
   };
 
-  /** Changes the panes in one step, and tells the ones that changed as a drag does */
-  const changePanes = (run: () => void) =>
-    runChange(() => {
-      const before = readPanes();
-      run();
-
-      const axis = getSplitAxis(options.orientation);
-      before.forEach(({ handle, size }) => {
-        const pane = readPane(handle, axis);
-        if (pane && Math.abs(pane.size - size) > 0.01) {
-          handle.onResizing?.(pane.box);
-          handle.onResizeEnd?.(pane.box);
-        }
-      });
-    });
-
   const handlers: SplitHandlers = {
     getSizes,
 
-    setSizes: (sizes) => changePanes(() => applySizes(sizes)),
+    // The panes that changed hear of it as they do of a drag, and follow the container from there: a
+    // percentage does already
+    setSizes: (sizes) =>
+      runChange(() => {
+        const before = readPanes();
+        applySizes(sizes);
+
+        const axis = getSplitAxis(options.orientation);
+        before.forEach(({ handle, size }) => {
+          const pane = readPane(handle, axis);
+          if (pane && Math.abs(pane.size - size) > 0.01) {
+            handle.onResizing?.(pane.box);
+            if (getPaneInternals(handle)?.isShare()) {
+              handle.notifyResizeEnd?.(pane.box);
+            } else {
+              handle.onResizeEnd?.(pane.box);
+            }
+          }
+        });
+      }),
 
     resetAll: () =>
       runChange(() => {
-        options.getPanes().forEach((handle) => getPaneInternals(handle)?.reset());
+        writePanes(() => getInternals().forEach((pane) => pane?.reset()));
         // `notify*`: a reset pane is not a dragged one, see the resizer's double-click
         readPanes().forEach(({ handle, box }) => {
           handle.notifyResizing?.(box);
@@ -406,10 +515,14 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
     toggleCollapse: (index) => options.getPanes()[index]?.toggleCollapse?.(),
   };
 
-  const getControlledSize = (handle: SplitPaneHandlers) => {
-    const index = options.getPanes().indexOf(handle);
-    const size = options.sizes?.[index];
-    return size === undefined ? undefined : { size, snapshot: getReportedLayout()?.panes[index] };
+  const getSizeIn = (sizes: SplitEngineOptions['sizes'], handle: SplitPaneHandlers) => {
+    const size = options.sizes && sizes?.[options.getPanes().indexOf(handle)];
+    return size === undefined
+      ? undefined
+      : {
+          size,
+          target: getPaneInternals(handle)?.toPixels(size, getSpace(undefined, sizes)),
+        };
   };
 
   return {
@@ -447,22 +560,9 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
 
     isControlled: () => !!options.sizes,
 
-    getSpace: (size) => {
-      if (!options.sizes || !container) {
-        return size;
-      }
+    getSpace: (size) => getSpace(size),
 
-      const axis = getSplitAxis(options.orientation);
-      const panes = options.getPanes().map((handle) => handle?.splitPane ?? null);
-      const others = [...container.children].filter(
-        (child) => !panes.some((pane) => child.contains(pane))
-      );
-      const gap = parseFloat(
-        window.getComputedStyle(container)[axis === 'width' ? 'columnGap' : 'rowGap']
-      );
-      const taken = others.reduce((sum, child) => sum + getOuterSize(child, axis), 0);
-      return Math.max(0, size - taken - (gap || 0) * (container.children.length - 1));
-    },
+    writePanes,
 
     change: runChange,
 
@@ -501,31 +601,34 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
       if (applied?.panes.length !== panes.length) {
         first = options.sizes;
       }
-      applied = { key, panes };
 
-      const layout = same ? undefined : getReportedLayout();
+      const space = getSpace();
+      const refused = same && start?.controlled === key;
+      const shown = same && applied!.space === 0 && space > 0;
 
-      if (layout) {
-        panes.forEach((handle, index) => {
-          const snapshot = layout.panes[index];
-          if (snapshot) {
-            getPaneInternals(handle)?.restore(snapshot);
-          }
-        });
-      } else if (!same) {
-        applySizes(options.sizes);
-      } else if (start?.controlled === key) {
-        start.panes.forEach(({ pane, snapshot }) => pane.restore(snapshot));
+      if (refused) {
+        restorePanes(start.panes);
+      } else if (!same || shown) {
+        const layout = getReportedLayout();
+        if (layout) {
+          restorePanes(layout.panes);
+        } else {
+          applySizes(options.sizes);
+        }
+      } else if (space > 0 && Math.abs(space - applied!.space) > 1) {
+        // The container has a new size, or the resizers have
+        writePanes(() => getInternals().forEach((pane) => pane?.follow(space)));
       } else {
         return;
       }
 
+      applied = { key, panes, space: getSpace() };
       syncAria();
     },
 
-    getFirstSize: (handle) => options.sizes && first?.[options.getPanes().indexOf(handle)],
+    getFirstSize: (handle) => getSizeIn(first, handle),
 
-    getControlledSize,
+    getControlledSize: (handle) => getSizeIn(options.sizes, handle),
 
     handlers,
   };
