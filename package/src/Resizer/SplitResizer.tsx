@@ -491,6 +491,9 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
     }
   }, [controller, disabled]);
 
+  // So does one that unmounts, or its listeners would stay on the document
+  useEffect(() => () => controller.endDrag(), [controller]);
+
   return (
     <UnstyledButton
       ref={controller.setElement}

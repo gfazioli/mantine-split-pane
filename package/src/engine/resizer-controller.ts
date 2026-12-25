@@ -102,8 +102,7 @@ export function createResizerController(
   // Where the pointer took hold of the resizer, from its centre: a drag is measured from that
   // point, so a press off the centre neither jumps the panes nor collapses a pane at its threshold
   let grabOffset = 0;
-  // Ends the drag in progress, `null` when there is none: a resizer disabled mid-drag ends it
-  let endCurrentDrag: (() => void) | null = null;
+  let dragging = false;
 
   const getAxis = (): SplitAxis => (options.orientation === 'vertical' ? 'width' : 'height');
 
@@ -414,13 +413,27 @@ export function createResizerController(
   };
 
   /**
-   * The end of a drag, shared by mouse and touch: resets the body cursor and fires `onResizeEnd`
-   * on the resizer and both adjacent panes with their final dimensions.
+   * Ends the drag in progress, whatever started it: gives the document back its listeners, text
+   * selection and cursor, and fires `onResizeEnd` on the resizer and both adjacent panes with their
+   * final dimensions, unless they are gone.
    */
-  const finishDrag = () => {
-    document.body.style.cursor = 'initial';
+  const endDrag = () => {
+    if (!dragging) {
+      return;
+    }
+
+    dragging = false;
     dragStartSizes = null;
-    endCurrentDrag = null;
+
+    document.removeEventListener('mousemove', handleMove);
+    document.removeEventListener('mouseup', endDrag);
+    document.removeEventListener('touchmove', handleMove);
+    document.removeEventListener('touchend', endDrag);
+    document.removeEventListener('touchcancel', endDrag);
+
+    document.body.style.userSelect = 'initial';
+    document.body.style.webkitUserSelect = 'initial';
+    document.body.style.cursor = 'initial';
 
     const panes = getPanes();
     if (!panes) {
@@ -433,33 +446,6 @@ export function createResizerController(
     options.onResizeEnd?.({ beforePane: beforePaneSizes, afterPane: afterPaneSizes });
     panes.before.onResizeEnd?.(beforePaneSizes);
     panes.after.onResizeEnd?.(afterPaneSizes);
-  };
-
-  /** Ends a mouse-initiated resize: re-enables text selection and removes the document listeners */
-  const handleMouseUp = () => {
-    if (!options.getBefore() || !options.getAfter()) {
-      return;
-    }
-
-    document.body.style.userSelect = 'initial';
-    document.body.style.webkitUserSelect = 'initial';
-
-    document.removeEventListener('mousemove', handleMove);
-    document.removeEventListener('mouseup', handleMouseUp);
-
-    finishDrag();
-  };
-
-  /** Ends a touch-initiated resize: removes the document listeners */
-  const handleTouchEnd = () => {
-    if (!options.getBefore() || !options.getAfter()) {
-      return;
-    }
-
-    document.removeEventListener('touchmove', handleMove);
-    document.removeEventListener('touchend', handleTouchEnd);
-
-    finishDrag();
   };
 
   /**
@@ -488,16 +474,17 @@ export function createResizerController(
     document.body.style.userSelect = 'none';
     document.body.style.webkitUserSelect = 'none';
 
+    dragging = true;
+
     if (event.type === 'mousedown') {
       document.addEventListener('mousemove', handleMove);
-      document.addEventListener('mouseup', handleMouseUp);
-      endCurrentDrag = handleMouseUp;
+      document.addEventListener('mouseup', endDrag);
     }
 
     if (event.type === 'touchstart') {
       document.addEventListener('touchmove', handleMove);
-      document.addEventListener('touchend', handleTouchEnd);
-      endCurrentDrag = handleTouchEnd;
+      document.addEventListener('touchend', endDrag);
+      document.addEventListener('touchcancel', endDrag);
     }
 
     options.onResizeStart?.();
@@ -628,7 +615,7 @@ export function createResizerController(
       };
     },
 
-    endDrag: () => endCurrentDrag?.(),
+    endDrag,
 
     handlers: {
       onMouseDown: handleStart,
