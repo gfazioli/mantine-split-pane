@@ -317,7 +317,12 @@ export const Split = factory<SplitFactory>((_props) => {
         containerSize,
       }}
     >
-      <Box ref={mergedRef} mod={{ orientation }} {...getStyles('root')} {...others}>
+      <Box
+        ref={mergedRef}
+        mod={{ orientation, controlled: !!sizes }}
+        {...getStyles('root')}
+        {...others}
+      >
         {clonedChildren}
       </Box>
     </SplitContextProvider>

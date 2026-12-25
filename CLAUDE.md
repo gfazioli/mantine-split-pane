@@ -90,7 +90,7 @@ Rollup bundles to dual ESM (`dist/esm/`) and CJS (`dist/cjs/`) with `'use client
 5. **CSS Variables** — Follow the pattern `--split-{component}-{property}` (e.g., `--split-resizer-size`).
 
 6. **DOM-driven engine** (`package/src/engine/`) — A drag writes `element.style` and never renders. The components and `useSplit` create the controllers once and hand them the latest options in a layout effect (`commit`), so fix a resize there and not in a component. `aria-value*` are written to the DOM too, by `engine.syncAria()`.
-7. **Changes** (`split-engine.ts`) — Whatever changes sizes on the user's behalf runs between `beginChange` and `endChange` (or in `change`): that is what calls `onSizesChange` once and lets a controlled `Split` settle on its `sizes`.
+7. **Changes** (`split-engine.ts`) — Whatever changes sizes on the user's behalf runs between `beginChange` and `endChange` (or in `change`): that is what calls `onSizesChange` once and lets a controlled `Split` settle on its `sizes`. The engine keeps the layouts it reported, panes included: one that comes back as `sizes` is restored, never worked out again from its numbers. In a controlled split a percentage is a share of what the resizers leave (`getSpace`), not of the container.
 
 ### Resizer Variants
 

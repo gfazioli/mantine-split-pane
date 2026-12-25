@@ -1592,8 +1592,9 @@ describe('Split', () => {
     it('lays the panes out at the sizes, in any unit, instead of the initial ones', () => {
       const { sizes, setSizes } = setupControlled({ initial: [100, 300, 200] });
       expect(sizes()).toEqual([100, 300, 200]);
+      // Of the 600 pixels the two resizers leave
       setSizes(['50%', '10rem', '150px']);
-      expect(sizes()).toEqual([310, 160, 150]);
+      expect(sizes()).toEqual([300, 160, 150]);
     });
 
     it('keeps the sizes within the limits of each pane', () => {
@@ -1707,19 +1708,19 @@ describe('Split', () => {
       try {
         const { drag, sizes, setSizes, panes } = setupControlled({ accept: (next) => next });
         container.resize(620);
-        drag(0)(110);
+        drag(0)(100);
         fireEvent.mouseUp(document);
-        expect(sizes()).toEqual([310, 90, 200]);
-        container.resize(1240);
-        expect(sizes()).toEqual([620, 180, 200]);
+        expect(sizes()).toEqual([300, 100, 200]);
+        container.resize(1220);
+        expect(sizes()).toEqual([600, 200, 200]);
 
         const root = panes[0].parentElement!;
-        (root.getBoundingClientRect as jest.Mock).mockReturnValue({ width: 1240, height: 200 });
-        setSizes(['25%', 180, 200]);
-        expect(sizes()).toEqual([310, 180, 200]);
+        (root.getBoundingClientRect as jest.Mock).mockReturnValue({ width: 1220, height: 200 });
+        setSizes(['25%', 200, 200]);
+        expect(sizes()).toEqual([300, 200, 200]);
         (root.getBoundingClientRect as jest.Mock).mockReturnValue({ width: 620, height: 200 });
         container.resize(620);
-        expect(sizes()[0]).toBe(155);
+        expect(sizes()[0]).toBe(150);
       } finally {
         container.restore();
       }
@@ -1739,53 +1740,107 @@ describe('Split', () => {
         };
         resize(620);
         setSizes(['25%', '50%', '25%']);
-        expect(sizes()).toEqual([155, 310, 155]);
+        expect(sizes()).toEqual([150, 300, 150]);
 
         // The third pane is not part of the drag
-        drag(0)(31);
+        drag(0)(30);
         fireEvent.mouseUp(document);
-        expect(sizes()).toEqual([186, 279, 155]);
-        resize(1240);
-        expect(sizes()).toEqual([372, 558, 310]);
+        expect(sizes()).toEqual([180, 270, 150]);
+        resize(1220);
+        expect(sizes()).toEqual([360, 540, 300]);
 
         // And a key counts as a drag does: the next resize starts from where it left the panes
         key(0, 'ArrowRight');
-        expect(sizes()).toEqual([380, 550, 310]);
+        expect(sizes()).toEqual([368, 532, 300]);
         resize(620);
-        expect(sizes()).toEqual([190, 275, 155]);
+        expect(sizes()).toEqual([184, 266, 150]);
       } finally {
         container.restore();
       }
     });
 
-    it.each([
-      ['initial', { initialWidth: '25%' }, {}],
-      ['controlled', {}, { sizes: ['25%', '25%', '25%'] }],
-    ])('takes %s percentages again when a hidden split appears', (_, paneProps, splitProps) => {
-      const container = mockContainerResize();
-      let width = 0;
-      const rect = jest
-        .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
-        .mockImplementation(() => ({ width, height: 200 }) as DOMRect);
-      try {
+    it('leaves the size of a pane to the page when its unit cannot be measured', () => {
+      render(
+        <Split autoResizers>
+          <Split.Pane initialWidth="20vw">1</Split.Pane>
+          <Split.Pane>2</Split.Pane>
+        </Split>
+      );
+      expect(screen.getByLabelText('Resize').previousElementSibling).toHaveStyle({ width: 'auto' });
+    });
+
+    describe('a split that mounts hidden', () => {
+      function setupHidden(splitProps: TestSplitProps, paneProps: TestPaneProps = {}) {
+        const container = mockContainerResize();
+        let width = 0;
+        const rect = jest
+          .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+          .mockImplementation(function measure(this: HTMLElement) {
+            return { width: Number.parseFloat(this.style.width) || width, height: 200 } as DOMRect;
+          });
+        const splitRef = React.createRef<SplitHandlers>();
         render(
-          <Split autoResizers {...splitProps}>
+          <Split autoResizers splitRef={splitRef} {...splitProps}>
             {[0, 1, 2].map((i) => (
-              <Split.Pane key={i} data-testid={`pane-${i}`} minWidth={20} {...paneProps}>
+              <Split.Pane key={i} data-testid={`pane-${i}`} {...paneProps}>
                 {i}
               </Split.Pane>
             ))}
           </Split>
         );
-        const size = () => screen.getByTestId('pane-1').style.width;
-        expect(size()).toBe('20px');
-        width = 800;
-        container.resize(800);
-        expect(size()).toBe('200px');
-      } finally {
-        container.restore();
-        rect.mockRestore();
+        screen.getAllByLabelText('Resize').forEach((resizer) => {
+          resizer.style.width = '10px';
+        });
+        return {
+          splitRef,
+          size: () => screen.getByTestId('pane-1').style.width,
+          show: () => {
+            width = 620;
+            container.resize(620);
+          },
+          restore: () => {
+            container.restore();
+            rect.mockRestore();
+          },
+        };
       }
+
+      it('takes its percentages when it appears', () => {
+        const { size, show, restore } = setupHidden({}, { initialWidth: '25%', minWidth: 20 });
+        try {
+          expect(size()).toBe('20px');
+          show();
+          expect(size()).toBe('155px');
+        } finally {
+          restore();
+        }
+      });
+
+      it('takes its controlled percentages, and never says a pane collapsed', () => {
+        const onCollapseChange = jest.fn();
+        const { size, show, restore } = setupHidden(
+          { sizes: ['25%', '50%', '25%'] },
+          { collapsible: true, onCollapseChange }
+        );
+        try {
+          show();
+          expect(size()).toBe('300px');
+          expect(onCollapseChange).not.toHaveBeenCalled();
+        } finally {
+          restore();
+        }
+      });
+
+      it('takes the percentages it was given meanwhile, not the initial ones', () => {
+        const { size, show, splitRef, restore } = setupHidden({}, { initialWidth: '25%' });
+        try {
+          act(() => splitRef.current!.setSizes(['20%', '60%', '20%']));
+          show();
+          expect(size()).toBe('372px');
+        } finally {
+          restore();
+        }
+      });
     });
 
     describe('a layout that comes back', () => {
@@ -1795,53 +1850,144 @@ describe('Split', () => {
       });
       afterEach(() => container.restore());
 
-      /** Three panes at 25%, 50% and 25% of 620 pixels, that refuse a change until told otherwise */
-      function setupPercent(paneProps: TestPaneProps = {}) {
-        const split = setupControlled({ paneProps: { initialWidth: undefined, ...paneProps } });
+      /** Three panes at 25%, 50% and 25% of 600 pixels, that refuse a change until told otherwise */
+      function setupPercent(paneProps: TestPaneProps = {}, initial = ['25%', '50%', '25%']) {
+        const split = setupControlled({
+          initial,
+          paneProps: { initialWidth: undefined, ...paneProps },
+        });
         const root = split.panes[0].parentElement!.getBoundingClientRect as jest.Mock;
         const resize = (width: number) => {
           root.mockReturnValue({ width, height: 200 });
           container.resize(width);
         };
         resize(620);
-        split.setSizes(['25%', '50%', '25%']);
+        const last = () => split.onSizesChange.mock.lastCall![0] as number[];
         const dragBy = (index: number, delta: number) => {
           split.drag(index)(delta);
           fireEvent.mouseUp(document);
-          return split.onSizesChange.mock.lastCall![0] as number[];
+          return last();
         };
-        return { ...split, resize, dragBy };
+        return { ...split, resize, dragBy, last };
       }
 
       it('follows the container when the parent accepts it later', () => {
         const { dragBy, setSizes, sizes, resize } = setupPercent();
-        const next = dragBy(0, 31);
-        expect(sizes()).toEqual([155, 310, 155]);
+        const next = dragBy(0, 30);
+        expect(sizes()).toEqual([150, 300, 150]);
         setSizes(next);
-        expect(sizes()).toEqual([186, 279, 155]);
-        resize(1240);
-        expect(sizes()).toEqual([372, 558, 310]);
+        expect(sizes()).toEqual([180, 270, 150]);
+        resize(1220);
+        expect(sizes()).toEqual([360, 540, 300]);
       });
 
-      it('fits the container of now when it comes from an undo, rounded or not', () => {
+      it.each([
+        ['as they are', (size: number) => size],
+        ['rounded', Math.round],
+        ['cut to whole pixels', Math.floor],
+      ])('fits the container of now when an undo brings its pixels back %s', (_, store) => {
+        const percent = ['25.3%', '50%', '24.7%'];
+        const { dragBy, setSizes, sizes, resize } = setupPercent({}, percent);
+        const first = dragBy(0, 30);
+        expect(first[0]).toBeCloseTo(181.8);
+        setSizes(first.map(store));
+        setSizes(dragBy(1, 60));
+        resize(1220);
+        setSizes(first.map(store));
+        const [before, middle, after] = sizes();
+        expect(before).toBeCloseTo(363.6);
+        expect(middle).toBeCloseTo(540);
+        expect(after).toBeCloseTo(296.4);
+      });
+
+      it('leaves alone a layout that is only near one it reported', () => {
         const { dragBy, setSizes, sizes, resize } = setupPercent();
-        const first = dragBy(0, 31);
+        setSizes(dragBy(0, 30));
+        setSizes([182, 268, 150]);
+        expect(sizes()).toEqual([182, 268, 150]);
+        resize(1220);
+        expect(sizes()[0]).toBe(182);
+      });
+
+      it('remembers a drag across a hundred arrow keys', () => {
+        const { dragBy, key, last, setSizes, sizes, resize } = setupPercent();
+        const first = dragBy(0, 30);
         setSizes(first);
-        setSizes(dragBy(1, 62));
-        expect(sizes()).toEqual([186, 341, 93]);
-        resize(1240);
-        setSizes(first.map((size) => Math.round(size - 0.3)));
-        expect(sizes()).toEqual([372, 558, 310]);
-        resize(620);
-        expect(sizes()).toEqual([186, 279, 155]);
+        for (let i = 0; i < 60; i += 1) {
+          key(0, 'ArrowRight');
+          setSizes(last());
+          key(0, 'ArrowLeft');
+          setSizes(last());
+        }
+        resize(1220);
+        setSizes(first);
+        expect(sizes()).toEqual([360, 540, 300]);
+      });
+
+      it('never clamps again what it reported', () => {
+        const { splitRef, sizes, last, setSizes } = setupPercent({
+          maxWidth: 320,
+          collapsible: true,
+        });
+        act(() => splitRef.current!.collapse(1));
+        expect(sizes()).toEqual([150, 300, 150]);
+        setSizes(last());
+        expect(sizes()).toEqual([450, 0, 150]);
+        act(() => splitRef.current!.expand(1));
+        setSizes(last());
+        expect(sizes()).toEqual([150, 300, 150]);
+      });
+
+      it('opens a pane at the size it had when the parent collapsed it, or answered late', () => {
+        const { splitRef, sizes, last, setSizes } = setupPercent({
+          collapsible: true,
+          collapsedSize: 24,
+        });
+        for (let i = 0; i < 3; i += 1) {
+          act(() => splitRef.current!.toggleCollapse(2));
+          setSizes(last());
+          expect(sizes()).toEqual([150, 426, 24]);
+          act(() => splitRef.current!.toggleCollapse(2));
+          setSizes(last());
+          expect(sizes()).toEqual([150, 300, 150]);
+        }
+        setSizes([150, 426, 24]);
+        act(() => splitRef.current!.expand(2));
+        expect(last()).toEqual([150, 300, 150]);
+      });
+
+      it('takes shares of the space, and stands still when they come back', () => {
+        const { resizers, dragBy, setSizes, sizes, last } = setupPercent();
+        const toShares = (next: number[]) => next.map((size) => `${(100 * size) / 600}%`);
+        setSizes(toShares(dragBy(0, 30)));
+        expect(sizes()).toEqual([180, 270, 150]);
+        for (let i = 0; i < 4; i += 1) {
+          fireEvent.doubleClick(resizers[0]);
+          setSizes(toShares(last()));
+          expect(sizes()).toEqual([150, 300, 150]);
+        }
+      });
+
+      it('keeps a rail collapsed when it comes back as a share', () => {
+        const onCollapseChange = jest.fn();
+        const { splitRef, sizes, last, setSizes } = setupPercent({
+          collapsible: true,
+          collapsedSize: 48,
+          minWidth: 100,
+          onCollapseChange,
+        });
+        act(() => splitRef.current!.collapse(0));
+        setSizes(last().map((size) => `${(100 * size) / 600}%`));
+        expect(sizes()).toEqual([48, 402, 150]);
+        expect(onCollapseChange).toHaveBeenLastCalledWith(true);
       });
 
       it('keeps pixels of the parent as they are', () => {
         const { dragBy, setSizes, sizes, resize } = setupPercent();
-        setSizes(dragBy(0, 31));
+        setSizes(dragBy(0, 30));
         setSizes(['25%', 345, 120]);
-        resize(1240);
-        expect(sizes()).toEqual([310, 345, 120]);
+        resize(1220);
+        expect(sizes()).toEqual([300, 345, 120]);
       });
 
       it('follows the container when a limit changes, as at a breakpoint', () => {
@@ -1859,7 +2005,7 @@ describe('Split', () => {
           );
         }
         render(<Harness />);
-        const { pane1, pane2, resizer, sizes, dragTo } = wireSplit(true);
+        const { pane1, resizer, sizes, dragTo } = wireSplit(true);
         const root = pane1.parentElement!;
         const resize = (width: number) => {
           root.getBoundingClientRect = () => ({ width, height: 200 }) as DOMRect;
@@ -1869,11 +2015,14 @@ describe('Split', () => {
         press(resizer);
         dragTo(400);
         fireEvent.mouseUp(document);
-        expect([pane1.style.width, pane2.style.width]).toEqual(['400px', '600px']);
+        // Of the 990 pixels the resizer leaves
+        expect(sizes()).toEqual(['400px', '590px']);
         setMin(200);
-        expect(sizes()).toEqual(['400px', '600px']);
-        resize(1500);
-        expect(sizes()).toEqual(['600px', '900px']);
+        expect(sizes()).toEqual(['400px', '590px']);
+        resize(1990);
+        expect(sizes()).toEqual(['800px', '1180px']);
+        setMin(850);
+        expect(sizes()).toEqual(['850px', '1180px']);
       });
     });
 

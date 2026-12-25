@@ -53,6 +53,11 @@
     transition: all 0.5s ease;
   }
 
+  /* In a controlled split the panes give way, never the resizer: percentages are shares of what it leaves */
+  :where([data-controlled]) > & {
+    flex-shrink: 0;
+  }
+
   &:hover:where(:not([data-disabled])) {
     background: var(--split-resizer-hover-color);
 
