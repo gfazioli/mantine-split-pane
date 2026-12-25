@@ -397,15 +397,17 @@ export function useSplit(options: UseSplitOptions): UseSplitReturnValue {
       ref: setElement,
       ...getSeparatorProps(orientation, disabled),
       tabIndex: disabled ? -1 : 0,
-      style: disabled
-        ? {}
-        : {
-            touchAction: 'none',
-            cursor:
-              orientation === 'vertical'
-                ? RESIZER_DEFAULTS.cursorVertical
-                : RESIZER_DEFAULTS.cursorHorizontal,
-          },
+      style: {
+        // The panes give way, never the resizer: controlled percentages are shares of what it leaves
+        flexShrink: 0,
+        ...(!disabled && {
+          touchAction: 'none',
+          cursor:
+            orientation === 'vertical'
+              ? RESIZER_DEFAULTS.cursorVertical
+              : RESIZER_DEFAULTS.cursorHorizontal,
+        }),
+      },
       ...handlers,
       'data-orientation': orientation,
       'data-snapping': snappingKeys.includes(key) || undefined,

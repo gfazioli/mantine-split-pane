@@ -1,5 +1,9 @@
-import { px } from '@mantine/core';
-import { getPaneInternals, type SplitPaneCollapseSettings } from '../Pane/pane-internals';
+import {
+  getPaneInternals,
+  type SplitPaneCollapseSettings,
+  type SplitPaneInternals,
+  type SplitPaneSnapshot,
+} from '../Pane/pane-internals';
 import type { SPLIT_PANE_SIZE, SplitPaneHandlers } from '../Pane/SplitPane';
 import type { SplitResizerOrientationValue } from '../Resizer/SplitResizer';
 import type { MovePane, SplitRedistribute } from './move';
@@ -125,13 +129,22 @@ export interface SplitEngine {
   /** The size a pane had in the first controlled `sizes` for these panes, where a reset goes */
   getFirstSize: (handle: SplitPaneHandlers) => PaneSize | undefined;
 
+  /** Whether the parent holds the sizes */
+  isControlled: () => boolean;
+
   /**
-   * The controlled size of a pane, `undefined` when it has none, with its share of the container
-   * when the parent hands back a layout the split reported
+   * The part of a container's `size` its panes share: all of it, or in a controlled split what the
+   * resizers and the gaps leave, so percentages that add up to 100 fill it exactly
+   */
+  getSpace: (size: number) => number;
+
+  /**
+   * The controlled size of a pane, `undefined` when it has none, and the pane as it was when the
+   * parent hands back a layout the split reported
    */
   getControlledSize: (
     handle: SplitPaneHandlers
-  ) => { size: PaneSize; ratio: number | null } | undefined;
+  ) => { size: PaneSize; snapshot?: SplitPaneSnapshot } | undefined;
 
   /** What `splitRef` receives: one object for the engine's lifetime */
   handlers: SplitHandlers;
@@ -141,7 +154,8 @@ export interface SplitEngine {
 interface Change {
   sizes: number[];
   controlled: string | undefined;
-  restore: Array<() => void>;
+  /** The panes before it, for a controlled split: only that one can refuse the change */
+  panes: Array<{ pane: SplitPaneInternals; snapshot: SplitPaneSnapshot }>;
 }
 
 function differ(a: number[], b: number[]) {
@@ -150,6 +164,21 @@ function differ(a: number[], b: number[]) {
 
 export function getSplitAxis(orientation: SplitResizerOrientationValue): SplitAxis {
   return orientation === 'vertical' ? 'width' : 'height';
+}
+
+/** The space an element takes in its flex container, margins included */
+function getOuterSize(element: Element, axis: SplitAxis) {
+  const style = window.getComputedStyle(element);
+
+  if (style.position === 'absolute' || style.position === 'fixed') {
+    return 0;
+  }
+
+  const [start, end] =
+    axis === 'width'
+      ? [style.marginLeft, style.marginRight]
+      : [style.marginTop, style.marginBottom];
+  return element.getBoundingClientRect()[axis] + (parseFloat(start) || 0) + (parseFloat(end) || 0);
 }
 
 /** Reads a pane along `axis`, `null` when it is not mounted */
@@ -177,25 +206,14 @@ export function readPane(
   };
 }
 
-/** A layout `onSizesChange` reported, with each pane's share of the container if it follows it */
+/** A layout `onSizesChange` reported, and the panes as they were */
 interface ReportedLayout {
   sizes: number[];
-  ratios: Array<number | null>;
+  panes: Array<SplitPaneSnapshot | undefined>;
 }
 
-/** How many reported layouts an engine recognises: a long undo history */
-const REPORTED_LAYOUTS = 100;
-
-/** The controlled sizes are a reported layout, rounded to whole pixels or not */
-function isSameLayout(sizes: PaneSize[], reported: number[]) {
-  return (
-    sizes.length === reported.length &&
-    sizes.every((size, index) => {
-      const value = typeof size === 'string' && size.includes('%') ? NaN : Number(px(size));
-      return Math.abs(value - reported[index]) <= 0.5;
-    })
-  );
-}
+/** How many reported layouts an engine recognises: a long undo history, arrow keys included */
+const REPORTED_LAYOUTS = 1000;
 
 export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngine {
   let options = initialOptions;
@@ -209,7 +227,7 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
   let unsettled: Change | null = null;
   let lastReported: number[] = [];
   // The latest layouts `onSizesChange` reported: when one comes back as `sizes`, at once, later or
-  // from an undo, each pane goes on following the container as it did
+  // from an undo, the panes are brought back as they were, not worked out again from its numbers
   let reported: ReportedLayout[] = [];
   // The first controlled sizes for as many panes as there are now
   let first: SplitEngineOptions['sizes'];
@@ -252,19 +270,13 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
       change = {
         sizes: lastReported,
         controlled: getControlledKey(),
-        // Only a controlled split can refuse the change
-        restore: options.sizes
-          ? options.getPanes().flatMap((handle) => getPaneInternals(handle)?.capture() ?? [])
+        panes: options.sizes
+          ? options.getPanes().flatMap((handle) => {
+              const pane = getPaneInternals(handle);
+              return pane ? { pane, snapshot: pane.capture() } : [];
+            })
           : [],
       };
-
-      // Percentages count the resizers' space too, so flexbox shrinks them all to fit: with some of
-      // the panes at a new size in pixels, the others would shrink differently and move
-      if (options.sizes) {
-        options.getPanes().forEach((handle, index) => {
-          getPaneInternals(handle)?.settleSize(lastReported[index]);
-        });
-      }
     }
   };
 
@@ -283,10 +295,14 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
 
       const sizes = getSizes();
       if (differ(sizes, start.sizes)) {
-        const ratios = options
-          .getPanes()
-          .map((handle) => getPaneInternals(handle)?.getRatio() ?? null);
-        reported = [{ sizes, ratios }, ...reported].slice(0, REPORTED_LAYOUTS);
+        if (options.sizes) {
+          const panes = options.getPanes().map((handle) => {
+            const pane = getPaneInternals(handle);
+            pane?.keepRatio();
+            return pane?.capture();
+          });
+          reported = [{ sizes, panes }, ...reported].slice(0, REPORTED_LAYOUTS);
+        }
         options.onSizesChange?.(sizes);
         options.onChanged?.();
       }
@@ -312,18 +328,46 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
     }
   };
 
-  const applySizes = (sizes: Array<PaneSize | undefined>, ratios?: ReportedLayout['ratios']) =>
+  /** Measures every pane before it writes any: flexbox moves the others as soon as one changes */
+  const applySizes = (sizes: Array<PaneSize | undefined>) => {
+    const before = getSizes();
     options.getPanes().forEach((handle, index) => {
       const size = sizes[index];
       if (size !== undefined && size !== null) {
-        getPaneInternals(handle)?.applySize(size, ratios?.[index]);
+        getPaneInternals(handle)?.applySize(size, before[index]);
+      }
+    });
+  };
+
+  /**
+   * The reported layout the controlled sizes stand for, in pixels or as shares of the space, rounded
+   * or not: the nearest one less than a pixel away
+   */
+  const getReportedLayout = () => {
+    const { sizes } = options;
+    if (!sizes || reported.length === 0) {
+      return undefined;
+    }
+
+    const panes = options.getPanes();
+    const pixels = sizes.map((size, index) => getPaneInternals(panes[index])?.toPixels(size));
+    let nearest: ReportedLayout | undefined;
+    let distance = 1;
+
+    reported.forEach((layout) => {
+      if (layout.sizes.length !== sizes.length) {
+        return;
+      }
+      const farthest = Math.max(
+        ...layout.sizes.map((size, index) => Math.abs((pixels[index] ?? NaN) - size))
+      );
+      if (farthest < distance) {
+        nearest = layout;
+        distance = farthest;
       }
     });
 
-  /** The container shares behind the controlled sizes, if they are a layout the split reported */
-  const getControlledRatios = () => {
-    const { sizes } = options;
-    return sizes && reported.find((layout) => isSameLayout(sizes, layout.sizes))?.ratios;
+    return nearest;
   };
 
   /** Changes the panes in one step, and tells the ones that changed as a drag does */
@@ -365,7 +409,7 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
   const getControlledSize = (handle: SplitPaneHandlers) => {
     const index = options.getPanes().indexOf(handle);
     const size = options.sizes?.[index];
-    return size === undefined ? undefined : { size, ratio: getControlledRatios()?.[index] ?? null };
+    return size === undefined ? undefined : { size, snapshot: getReportedLayout()?.panes[index] };
   };
 
   return {
@@ -400,6 +444,25 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
     endChange,
 
     isChanging: () => depth > 0,
+
+    isControlled: () => !!options.sizes,
+
+    getSpace: (size) => {
+      if (!options.sizes || !container) {
+        return size;
+      }
+
+      const axis = getSplitAxis(options.orientation);
+      const panes = options.getPanes().map((handle) => handle?.splitPane ?? null);
+      const others = [...container.children].filter(
+        (child) => !panes.some((pane) => child.contains(pane))
+      );
+      const gap = parseFloat(
+        window.getComputedStyle(container)[axis === 'width' ? 'columnGap' : 'rowGap']
+      );
+      const taken = others.reduce((sum, child) => sum + getOuterSize(child, axis), 0);
+      return Math.max(0, size - taken - (gap || 0) * (container.children.length - 1));
+    },
 
     change: runChange,
 
@@ -440,10 +503,19 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
       }
       applied = { key, panes };
 
-      if (!same) {
-        applySizes(options.sizes, getControlledRatios());
+      const layout = same ? undefined : getReportedLayout();
+
+      if (layout) {
+        panes.forEach((handle, index) => {
+          const snapshot = layout.panes[index];
+          if (snapshot) {
+            getPaneInternals(handle)?.restore(snapshot);
+          }
+        });
+      } else if (!same) {
+        applySizes(options.sizes);
       } else if (start?.controlled === key) {
-        start.restore.forEach((restore) => restore());
+        start.panes.forEach(({ pane, snapshot }) => pane.restore(snapshot));
       } else {
         return;
       }

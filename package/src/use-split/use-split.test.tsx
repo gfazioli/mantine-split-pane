@@ -305,7 +305,7 @@ describe('useSplit', () => {
     expect(sizes()).toEqual([150, 250, 200]);
 
     probe.setOptions({ panes: three, sizes: ['50%', 110, 200], onSizesChange });
-    expect(probe.split.sizes).toEqual([310, 110, 200]);
+    expect(probe.split.sizes).toEqual([300, 110, 200]);
   });
 
   it('goes on following the container when a layout it reported comes back later', () => {
@@ -315,15 +315,16 @@ describe('useSplit', () => {
       const panes = [{}, {}, {}];
       const { probe, sizes, drag } = setup({ panes, sizes: ['25%', '50%', '25%'], onSizesChange });
       container.resize(620);
-      expect(sizes()).toEqual([155, 310, 155]);
-      drag(0)(31);
+      // Of the 600 pixels the two resizers leave
+      expect(sizes()).toEqual([150, 300, 150]);
+      drag(0)(30);
       fireEvent.mouseUp(document);
-      expect(sizes()).toEqual([155, 310, 155]);
+      expect(sizes()).toEqual([150, 300, 150]);
 
       probe.setOptions({ panes, sizes: onSizesChange.mock.lastCall![0], onSizesChange });
-      expect(sizes()).toEqual([186, 279, 155]);
-      container.resize(1240);
-      expect(sizes()).toEqual([372, 558, 310]);
+      expect(sizes()).toEqual([180, 270, 150]);
+      container.resize(1220);
+      expect(sizes()).toEqual([360, 540, 300]);
     } finally {
       container.restore();
     }
