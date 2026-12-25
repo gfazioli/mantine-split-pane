@@ -8,7 +8,7 @@ import {
   useProps,
   useStyles,
 } from '@mantine/core';
-import { useIsomorphicEffect } from '@mantine/hooks';
+import { useDidUpdate, useIsomorphicEffect } from '@mantine/hooks';
 import React, { useEffect, useId, useImperativeHandle, useState } from 'react';
 import {
   createPaneController,
@@ -286,8 +286,9 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     [controller, ctx.orientation, initialWidth, minWidth, initialHeight, minHeight]
   );
 
-  // The resizers announce these sizes and limits; a breakpoint can change them without Split
-  useEffect(
+  // The resizers announce these sizes and limits, and a breakpoint can change them without Split,
+  // whose own effect covers the mount
+  useDidUpdate(
     () => ctx.engine.syncAria(),
     [
       ctx.engine,
@@ -310,11 +311,7 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     [controller, collapsed, collapsedSize, ctx.orientation]
   );
 
-  useEffect(() => {
-    if (ctx.containerSize) {
-      controller.containerResized(ctx.containerSize);
-    }
-  }, [controller, ctx.containerSize]);
+  useEffect(() => controller.containerResized(), [controller, ctx.containerSize]);
 
   const getStyles = useStyles<SplitPaneFactory>({
     name: 'SplitPane',

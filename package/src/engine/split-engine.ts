@@ -1,5 +1,5 @@
 import { getPaneInternals, type SplitPaneCollapseSettings } from '../Pane/pane-internals';
-import type { SplitPaneHandlers } from '../Pane/SplitPane';
+import type { SPLIT_PANE_SIZE, SplitPaneHandlers } from '../Pane/SplitPane';
 import type { SplitResizerOrientationValue } from '../Resizer/SplitResizer';
 import type { MovePane, SplitRedistribute } from './move';
 import type { PaneSize, SplitAxis } from './pane-controller';
@@ -8,6 +8,8 @@ import type { PaneSize, SplitAxis } from './pane-controller';
 export interface PaneState extends MovePane {
   handle: SplitPaneHandlers;
   element: HTMLDivElement;
+  /** The pane's measured box, `size` included */
+  box: SPLIT_PANE_SIZE;
   /** The collapse settings, `undefined` when the pane is not collapsible */
   collapse: SplitPaneCollapseSettings | undefined;
 }
@@ -104,6 +106,9 @@ export interface SplitEngine {
   /** @param cancelled - the split is going away: nothing is reported */
   endChange: (cancelled?: boolean) => void;
 
+  /** Whether a change is open: the panes are moving, and their final sizes are still to come */
+  isChanging: () => boolean;
+
   /** Runs `change` between `beginChange` and `endChange` */
   change: (change: () => void) => void;
 
@@ -146,10 +151,14 @@ export function readPane(
     return null;
   }
 
+  const { width, height } = element.getBoundingClientRect();
+  const box = { width, height };
+
   return {
     handle,
     element,
-    size: element.getBoundingClientRect()[axis],
+    box,
+    size: box[axis],
     min: axis === 'width' ? handle.getMinWidth?.() : handle.getMinHeight?.(),
     max: axis === 'width' ? handle.getMaxWidth?.() : handle.getMaxHeight?.(),
     collapse: getPaneInternals(handle)?.getCollapse(axis),
@@ -160,6 +169,13 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
   let options = initialOptions;
   let container: HTMLElement | null = null;
   const resizers = new Set<SplitEngineResizer>();
+
+  // The change in progress, and how many are open inside it
+  let change: Change | null = null;
+  let depth = 0;
+  // A change to a controlled split that React has not settled yet
+  let unsettled: Change | null = null;
+  let lastReported: number[] = [];
 
   const readPanes = () => {
     const axis = getSplitAxis(options.orientation);
@@ -180,7 +196,8 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
   const getControlledKey = () => options.sizes && JSON.stringify(options.sizes);
 
   const syncAria = () => {
-    if (resizers.size === 0) {
+    // While the panes change their values can wait: the end of the change brings them up to date
+    if (resizers.size === 0 || depth > 0) {
       return;
     }
 
@@ -188,23 +205,18 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
     resizers.forEach((resizer) => resizer.syncAria(panes));
   };
 
-  // The change in progress, and how many are open inside it
-  let change: Change | null = null;
-  let depth = 0;
-  // A change to a controlled split that React has not settled yet
-  let unsettled: Change | null = null;
-  let lastReported: number[] = [];
-
   const beginChange = () => {
     depth += 1;
 
     if (depth === 1) {
-      const panes = readPanes();
       lastReported = getSizes();
       change = {
         sizes: lastReported,
         controlled: getControlledKey(),
-        restore: panes.flatMap((pane) => getPaneInternals(pane.handle)?.capture() ?? []),
+        // Only a controlled split can refuse the change
+        restore: options.sizes
+          ? options.getPanes().flatMap((handle) => getPaneInternals(handle)?.capture() ?? [])
+          : [],
       };
     }
   };
@@ -265,12 +277,11 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
       run();
 
       const axis = getSplitAxis(options.orientation);
-      before.forEach(({ handle, element, size }) => {
-        const rect = element.getBoundingClientRect();
-        if (Math.abs(rect[axis] - size) > 0.01) {
-          const next = { width: rect.width, height: rect.height };
-          handle.onResizing?.(next);
-          handle.onResizeEnd?.(next);
+      before.forEach(({ handle, size }) => {
+        const pane = readPane(handle, axis);
+        if (pane && Math.abs(pane.size - size) > 0.01) {
+          handle.onResizing?.(pane.box);
+          handle.onResizeEnd?.(pane.box);
         }
       });
     });
@@ -282,13 +293,11 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
 
     resetAll: () =>
       runChange(() => {
-        const panes = readPanes();
-        panes.forEach(({ handle }) => getPaneInternals(handle)?.reset());
+        options.getPanes().forEach((handle) => getPaneInternals(handle)?.reset());
         // `notify*`: a reset pane is not a dragged one, see the resizer's double-click
-        panes.forEach(({ handle, element }) => {
-          const { width, height } = element.getBoundingClientRect();
-          handle.notifyResizing?.({ width, height });
-          handle.notifyResizeEnd?.({ width, height });
+        readPanes().forEach(({ handle, box }) => {
+          handle.notifyResizing?.(box);
+          handle.notifyResizeEnd?.(box);
         });
       }),
 
@@ -297,10 +306,8 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
     toggleCollapse: (index) => options.getPanes()[index]?.toggleCollapse?.(),
   };
 
-  const getControlledSize = (handle: SplitPaneHandlers) => {
-    const index = options.sizes ? options.getPanes().indexOf(handle) : -1;
-    return index === -1 ? undefined : options.sizes?.[index];
-  };
+  const getControlledSize = (handle: SplitPaneHandlers) =>
+    options.sizes?.[options.getPanes().indexOf(handle)];
 
   return {
     setContainer: (element) => {
@@ -332,6 +339,8 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
     beginChange,
 
     endChange,
+
+    isChanging: () => depth > 0,
 
     change: runChange,
 

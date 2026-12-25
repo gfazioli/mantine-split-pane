@@ -1,4 +1,5 @@
 import { px } from '@mantine/core';
+import { clamp } from '@mantine/hooks';
 import type React from 'react';
 import {
   registerPaneInternals,
@@ -8,6 +9,7 @@ import {
 } from '../Pane/pane-internals';
 import type { SPLIT_PANE_SIZE, SplitPaneHandlers } from '../Pane/SplitPane';
 import type { SplitResizerOrientationValue } from '../Resizer/SplitResizer';
+import { getSplitAxis } from './split-engine';
 
 export type SplitAxis = 'width' | 'height';
 
@@ -73,7 +75,7 @@ export interface PaneController {
   followCollapsedSize: () => void;
 
   /** Recomputes percentage sizes and dragged ratios for a new container size */
-  containerResized: (size: ContainerSize) => void;
+  containerResized: () => void;
 }
 
 function isPercentageValue(size?: PaneSize): boolean {
@@ -92,7 +94,8 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
   let options = initialOptions;
   let element: HTMLDivElement | null = null;
 
-  // The pane's share of the container after a drag, `null` until it is dragged
+  // The pane's share of the container after a drag: a container resize scales the pane from it.
+  // `null` until the pane is dragged, and again once its size comes from elsewhere.
   let dragRatio: number | null = null;
   // The previous container size, to detect changes
   let prevContainerSize: ContainerSize | null = null;
@@ -103,12 +106,7 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
   let collapsed = false;
   let preCollapseSize: number | undefined;
 
-  const getAxis = (): SplitAxis => (options.orientation === 'vertical' ? 'width' : 'height');
-
-  // Forget the drag, so a container resize no longer scales the pane from its ratio
-  const clearDragRatio = () => {
-    dragRatio = null;
-  };
+  const getAxis = (): SplitAxis => getSplitAxis(options.orientation);
 
   /** `axis` picks the parent dimension a percentage is taken of; it defaults to the split's */
   const getSizeInPixel = (size?: PaneSize, axis: SplitAxis = getAxis()): number | undefined => {
@@ -138,12 +136,8 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
   const getMax = (axis: SplitAxis) => (axis === 'width' ? options.maxWidth : options.maxHeight);
 
   /** A size in pixels, kept within the pane's min and max */
-  const clampToLimits = (size: number, axis: SplitAxis) => {
-    const min = getSizeInPixel(getMin(axis), axis);
-    const max = getSizeInPixel(getMax(axis), axis);
-    const atLeast = min === undefined ? size : Math.max(size, min);
-    return max === undefined ? atLeast : Math.min(atLeast, max);
-  };
+  const clampToLimits = (size: number, axis: SplitAxis) =>
+    clamp(size, getSizeInPixel(getMin(axis), axis), getSizeInPixel(getMax(axis), axis));
 
   /** The initial size along `axis`: `'auto'` across the split, the current size when none is set */
   const getInitialSize = (axis: SplitAxis): PaneSize | undefined => {
@@ -205,7 +199,7 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
       element?.setAttribute('data-collapsed', 'true');
     } else {
       element?.removeAttribute('data-collapsed');
-      clearDragRatio();
+      dragRatio = null;
     }
     options.onCollapsedRender?.(next);
     options.onCollapseChange?.(next);
@@ -217,7 +211,7 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
       return;
     }
 
-    clearDragRatio();
+    dragRatio = null;
     setCollapsed(false);
 
     const axis = getAxis();
@@ -253,7 +247,7 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
     const collapses = !!collapse && target <= collapse.collapsedSize;
     const current = element.getBoundingClientRect()[axis];
 
-    clearDragRatio();
+    dragRatio = null;
     setCollapsed(collapses, collapses && current > collapse.collapsedSize ? current : undefined);
     element.style[axis] = `${collapses ? collapse.collapsedSize : clampToLimits(target, axis)}px`;
   };
@@ -368,7 +362,7 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
     // size back into `initialWidth`, and a breakpoint can change a size right after a collapse on
     // mount), on the axis of the new orientation, where `expand()` opens it at its initial size.
     applyInitialSizes: () => {
-      clearDragRatio();
+      dragRatio = null;
 
       const orientationChanged = appliedOrientation !== options.orientation;
       appliedOrientation = options.orientation;
@@ -422,9 +416,11 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
       }
     },
 
-    containerResized: (size) => {
+    containerResized: () => {
+      const size = options.containerSize;
+
       // Skip if the container hasn't actually been measured yet
-      if (!element || (size.width === 0 && size.height === 0)) {
+      if (!element || !size || (size.width === 0 && size.height === 0)) {
         return;
       }
 

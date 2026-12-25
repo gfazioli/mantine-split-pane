@@ -24,6 +24,8 @@ import { useIsomorphicEffect } from '@mantine/hooks';
 import React, { CSSProperties, useEffect, useMemo, useState } from 'react';
 import {
   createResizerController,
+  getSeparatorProps,
+  RESIZER_DEFAULTS,
   type ResizerControllerOptions,
 } from '../engine/resizer-controller';
 import { useResponsiveValue } from '../hooks/use-responsive-value';
@@ -363,13 +365,10 @@ export const defaultProps: Partial<SplitResizerContextProps> = {
   knobColor: 'white',
   knobHoverColor: 'white',
   spacing: 'xs',
-  step: 8,
-  shiftStep: 64,
+  ...RESIZER_DEFAULTS,
   snapPoints: [],
   snapTolerance: DEFAULT_SNAP_TOLERANCE,
   snapFrom: 'before',
-  cursorVertical: 'col-resize',
-  cursorHorizontal: 'row-resize',
   disabled: false,
 };
 
@@ -504,10 +503,7 @@ export const SplitResizer = factory<SplitResizerFactory>((_props) => {
       ref={controller.setElement}
       mod={{ orientation, snapping: isSnapping, disabled }}
       {...controller.handlers}
-      role="separator"
-      aria-orientation={orientation}
-      aria-label="Resize"
-      aria-disabled={disabled || undefined}
+      {...getSeparatorProps(orientation, disabled)}
       tabIndex={disabled ? -1 : undefined}
       {...getStyles('root', { variant: variant || 'default' })}
       {...rest}

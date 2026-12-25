@@ -55,6 +55,51 @@ function mockLayout() {
     });
 }
 
+/**
+ * Replaces, for one test, the ResizeObserver that measures the `Split` container: `resize(width)`
+ * reports the container at that width, 200 high. Install it before rendering; `restore()` after.
+ */
+function mockContainerResize() {
+  const observers: ResizeObserverCallback[] = [];
+  const OriginalResizeObserver = window.ResizeObserver;
+  window.ResizeObserver = class {
+    constructor(callback: ResizeObserverCallback) {
+      observers.push(callback);
+    }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  const raf = jest.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+    callback(0);
+    return 0;
+  });
+
+  return {
+    resize: (width: number) => {
+      const contentRect = {
+        x: 0,
+        y: 0,
+        width,
+        height: 200,
+        top: 0,
+        left: 0,
+        bottom: 200,
+        right: width,
+      };
+      act(() =>
+        observers.forEach((callback) =>
+          callback([{ contentRect } as ResizeObserverEntry], {} as ResizeObserver)
+        )
+      );
+    },
+    restore: () => {
+      window.ResizeObserver = OriginalResizeObserver;
+      raf.mockRestore();
+    },
+  };
+}
+
 function setup(initialOptions: UseSplitOptions) {
   const probe = { renders: 0 } as Probe;
 
@@ -310,6 +355,59 @@ describe('useSplit', () => {
 
     drag(0)(100);
     expect(sizes()).toEqual([100, 300]);
+  });
+
+  it('opens again a collapsed pane that goes and comes back', () => {
+    const named = ['a', 'b', 'c'].map((id) => ({
+      id,
+      initialSize: 200,
+      min: 50,
+      collapsible: true,
+    }));
+    const { probe, key, sizes, panes } = setup({ panes: named });
+    key(0, 'Enter');
+    expect(probe.split.collapsed).toEqual([true, false, false]);
+
+    probe.setOptions({ panes: named.slice(1) });
+    probe.setOptions({ panes: named });
+    expect(sizes()[0]).toBe(200);
+    expect(probe.split.collapsed).toEqual([false, false, false]);
+    expect(panes()[0]).not.toHaveAttribute('data-collapsed');
+  });
+
+  it('scales a percentage with the container, for a pane added later too', () => {
+    const container = mockContainerResize();
+    try {
+      const { probe, sizes } = setup({ panes: [{ initialSize: '50%' }, { initialSize: 100 }] });
+      container.resize(620);
+      probe.setOptions({
+        panes: [{ initialSize: '50%' }, { initialSize: 100 }, { initialSize: '25%' }],
+      });
+      expect(sizes()).toEqual([310, 100, 155]);
+
+      layout.mockImplementation(() => ({ width: 1240, height: 200 }) as DOMRect);
+      container.resize(1240);
+      expect(sizes()).toEqual([620, 100, 310]);
+    } finally {
+      container.restore();
+    }
+  });
+
+  it('keeps `sizes` for the end of a drag, even if the parent renders at every move', () => {
+    const onSizesChanging = jest.fn();
+    const { probe, drag } = setup({ panes: three, onSizesChanging });
+    onSizesChanging.mockImplementation(() =>
+      probe.setOptions({ panes: three, onSizesChanging, disabled: false })
+    );
+
+    const to = drag(0);
+    const before = probe.renders;
+    to(10);
+    to(20);
+    expect(probe.renders).toBe(before + 2);
+    expect(probe.split.sizes).toEqual([200, 200, 200]);
+    fireEvent.mouseUp(document);
+    expect(probe.split.sizes).toEqual([220, 180, 200]);
   });
 
   it('gives the document back when it unmounts in the middle of a drag', () => {
