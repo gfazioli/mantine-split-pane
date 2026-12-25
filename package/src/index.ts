@@ -28,3 +28,13 @@ export { SplitDynamic } from './Dynamic';
 export type { PaneConfig, SplitDynamicProps } from './Dynamic';
 
 export type { ResponsiveValue } from './types';
+
+export { useSplit } from './use-split/use-split';
+export type {
+  UseSplitOptions,
+  UseSplitPane,
+  UseSplitPaneProps,
+  UseSplitResizer,
+  UseSplitResizerProps,
+  UseSplitReturnValue,
+} from './use-split/use-split';
