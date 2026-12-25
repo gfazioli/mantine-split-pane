@@ -496,6 +496,42 @@ You can add as many panes as you want, and you can also set the `minWidth` and `
 
 <Demo data={demos.multiple} />
 
+### Space redistribution
+
+With three panes or more, a resizer normally moves only the two panes around it: once its neighbour reaches the minimum size, the drag stops. Set `redistribute` on `Split` to borrow the space from the panes past that neighbour.
+
+- `none` (default): only the two panes around the resizer change size
+- `nearest`: once the neighbour has nothing left to give, the space comes from the next pane, then from the one after it
+- `equal`: every pane the resizer moves towards gives an equal share, each down to its minimum
+
+Drag the first resizer to the right, past the minimum of **Pane 2**. On the way back every pane gets its space again.
+
+<Demo data={demos.redistribute} />
+
+Dragging, the <Kbd>Arrow</Kbd> keys, <Kbd>Home</Kbd> and <Kbd>End</Kbd> all follow the strategy. [Snap points](#snap-points) still apply, and a [collapsible](#collapsible-panes) neighbour collapses before the space comes from the next pane. A pane past the neighbour calls its own `onResizeStart`, `onResizing` and `onResizeEnd` when the drag reaches it.
+
+Pass a function to decide yourself. It receives the sizes in pixels at the start of the drag, the limits of each pane, the resizer and how far it has moved since, and returns the new size of every pane, which should add up to the same total. Snap points and collapse thresholds are then up to you.
+
+```tsx
+import { Split, type SplitRedistributeFn } from '@gfazioli/mantine-split-pane';
+
+// The last pane pays for every resize, down to its minimum
+const fromTheLastPane: SplitRedistributeFn = ({ sizes, panes, resizerIndex, delta }) => {
+  const last = sizes.length - 1;
+  const grown = Math.max(panes[resizerIndex].min, sizes[resizerIndex] + delta);
+  const change = Math.min(grown - sizes[resizerIndex], sizes[last] - panes[last].min);
+
+  return sizes.map((size, index) => {
+    if (index === resizerIndex) return size + change;
+    return index === last ? size - change : size;
+  });
+};
+
+function Demo() {
+  return <Split redistribute={fromTheLastPane}>{/* ... */}</Split>;
+}
+```
+
 ## Reset with Double Click
 
 You can reset the size of the panes by double-clicking on the separator. The two adjacent panes snap back to their `initialWidth` / `initialHeight` values, and the pane's internal "has been dragged" tracking is cleared so the reset persists across subsequent container resizes.
@@ -683,6 +719,14 @@ You can combine `Split.Dynamic` with state management to create fully dynamic la
 >   resizerProps?: Omit<SplitResizerProps, 'beforeRef' | 'afterRef'>;
 > }
 > ```
+
+## Right-to-left layouts
+
+`Split` follows the reading direction: in a right-to-left layout the first pane is on the right, dragging and the <Kbd>◀︎</Kbd> <Kbd>▶︎</Kbd> keys move the resizer the way they point, and `snapFrom="before"` still means the first of the two panes in reading order.
+
+There is nothing to set. The direction is the one the browser computes for the split, so it works with Mantine's [DirectionProvider](https://mantine.dev/styles/rtl/), which sets `dir` on the document, and with a `dir` attribute on any element around it.
+
+<Demo data={demos.rtl} />
 
 ## Accessibility
 
