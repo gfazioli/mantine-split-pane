@@ -508,18 +508,25 @@ Drag the first resizer to the right, past the minimum of **Pane 2**. On the way 
 
 <Demo data={demos.redistribute} />
 
-Dragging, the <Kbd>Arrow</Kbd> keys, <Kbd>Home</Kbd> and <Kbd>End</Kbd> all follow the strategy. [Snap points](#snap-points) still apply, and a [collapsible](#collapsible-panes) neighbour collapses before the space comes from the next pane. A pane past the neighbour calls its own `onResizeStart`, `onResizing` and `onResizeEnd` when the drag reaches it.
+Dragging, the <Kbd>Arrow</Kbd> keys, <Kbd>Home</Kbd> and <Kbd>End</Kbd> all follow the strategy. [Snap points](#snap-points) still apply, and a [collapsible](#collapsible-panes) neighbour collapses once the drag goes past its threshold, even if other panes have already given space. A double-click resets every pane, not only the two around the resizer. A pane past the neighbour calls its own `onResizeStart`, `onResizing` and `onResizeEnd` when the drag reaches it.
 
 Pass a function to decide yourself. It receives the sizes in pixels at the start of the drag, the limits of each pane, the resizer and how far it has moved since, and returns the new size of every pane, which should add up to the same total. Snap points and collapse thresholds are then up to you.
 
 ```tsx
 import { Split, type SplitRedistributeFn } from '@gfazioli/mantine-split-pane';
 
-// The last pane pays for every resize, down to its minimum
+// The last pane pays for every resize, within the limits of both panes
 const fromTheLastPane: SplitRedistributeFn = ({ sizes, panes, resizerIndex, delta }) => {
   const last = sizes.length - 1;
-  const grown = Math.max(panes[resizerIndex].min, sizes[resizerIndex] + delta);
-  const change = Math.min(grown - sizes[resizerIndex], sizes[last] - panes[last].min);
+  const least = Math.max(
+    panes[resizerIndex].min - sizes[resizerIndex],
+    sizes[last] - panes[last].max
+  );
+  const most = Math.min(
+    panes[resizerIndex].max - sizes[resizerIndex],
+    sizes[last] - panes[last].min
+  );
+  const change = Math.max(least, Math.min(most, delta));
 
   return sizes.map((size, index) => {
     if (index === resizerIndex) return size + change;
@@ -540,7 +547,7 @@ function Demo() {
 
 <Demo data={demos.sizes} />
 
-As in a controlled input, the state decides: if `sizes` stays as it was after `onSizesChange`, the panes go back to it. A double-click still resets to `initialWidth` / `initialHeight`, and a size at or below `collapsedSize` collapses a [collapsible](#collapsible-panes) pane. A `grow` pane takes the space the others leave, whatever its entry says.
+As in a controlled input, the state decides: if `sizes` stays as it was after `onSizesChange`, the panes go back to it. A double-click still resets to `initialWidth` / `initialHeight`, or to the first `sizes` for a pane without them, and a size at or below `collapsedSize` collapses a [collapsible](#collapsible-panes) pane. A `grow` pane takes the space the others leave, whatever its entry says.
 
 During a drag `Split` writes the sizes straight to the panes, with no React render. To follow the pointer, use `onSizesChanging`, called at every move:
 
@@ -572,13 +579,13 @@ function Demo() {
 ```
 
 - `getSizes()`: the size of every pane in pixels
-- `setSizes(sizes)`: new sizes in any CSS unit; a pane whose entry is `undefined` keeps its own
+- `setSizes(sizes)`: new sizes, in the units `sizes` takes; a pane whose entry is `undefined` keeps its own. To restore a layout when the page opens, call it from `useEffect`
 - `resetAll()`: every pane back to its initial size
 - `collapse(index)`, `expand(index)`, `toggleCollapse(index)`: for the [collapsible](#collapsible-panes) pane at that index
 
 ## Reset with Double Click
 
-You can reset the size of the panes by double-clicking on the separator. The two adjacent panes snap back to their `initialWidth` / `initialHeight` values, and the pane's internal "has been dragged" tracking is cleared so the reset persists across subsequent container resizes.
+You can reset the size of the panes by double-clicking on the separator. The two adjacent panes snap back to their `initialWidth` / `initialHeight` values, and the pane's internal "has been dragged" tracking is cleared so the reset persists across subsequent container resizes. With a [`redistribute`](#space-redistribution) strategy the resizer may have moved any of the panes, so all of them go back.
 
 Starting from `v4.1.2`, the double-click reset also fires the `onResizing` and `onResizeEnd` callbacks — both on the `Split.Resizer` (with `{ beforePane, afterPane }` sizes) and on each adjacent `Split.Pane` (with its own `{ width, height }`) — so consumers tracking pane dimensions can react to the reset without subscribing to `onDoubleClick` separately.
 

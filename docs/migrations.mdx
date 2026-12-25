@@ -8,7 +8,7 @@ New features introduced in a release (that do not break anything) are **not** li
 
 ## v4.3.0
 
-v4.3.0 is a minor release: no prop, type or export changes or goes away, and a `Split` that sets none of the new props resizes as before. One thing changes for assistive technologies, and for the tests that find a resizer the same way.
+v4.3.0 is a minor release: no prop, type or export changes or goes away, and a `Split` that sets none of the new props resizes as before. What changes is the markup: for assistive technologies, and for the tests that find a resizer the same way or compare snapshots.
 
 ### Behavior change: the resizer is a separator
 
@@ -27,6 +27,12 @@ A `role` you pass to `Split.Resizer` yourself still wins. CSS that selects `butt
 ### Also new on the keyboard
 
 <Kbd>Home</Kbd> and <Kbd>End</Kbd> on a focused resizer now resize the panes. They used to scroll the page.
+
+The <Kbd>Arrow</Kbd> keys now leave a snap point: with a `step` shorter than `snapTolerance`, the default, the resizer used to stay on it for good.
+
+### In your snapshots
+
+Every pane now has an `id`, which `aria-controls` points at, unless you set your own. Together with the attributes above, it changes the markup of a stored snapshot.
 
 ## v4.1.2
 
