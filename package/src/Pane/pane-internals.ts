@@ -43,6 +43,12 @@ export interface SplitPaneInternals {
    */
   applySize: (size: number | string) => void;
 
+  /**
+   * Has a container resize scale the pane from the size it has now, if the pane follows the
+   * container: it was dragged, or its size was set as a percentage
+   */
+  keepRatio: () => void;
+
   /** Resets the pane to its initial size, without an event */
   reset: () => void;
 

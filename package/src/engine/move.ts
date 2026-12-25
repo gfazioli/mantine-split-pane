@@ -88,9 +88,16 @@ function isCollapsed(pane: MovePane) {
   return !!pane.collapse?.collapsed;
 }
 
-/** The smallest size a pane gives space down to; one already below its minimum gives none */
-function getFloor(pane: MovePane) {
-  return isCollapsed(pane) ? pane.size : Math.min(pane.size, Math.max(0, pane.min ?? 0));
+/**
+ * The smallest size a pane gives space down to; one already below its minimum gives none. An open
+ * collapsible pane stops where a smaller size would collapse it.
+ */
+function getFloor({ size, min = 0, collapse }: MovePane) {
+  if (collapse?.collapsed) {
+    return size;
+  }
+
+  return Math.min(size, Math.max(0, min, collapse ? getExpandSize(collapse) : 0));
 }
 
 /** Takes `wanted` pixels from the donors in order, each down to its floor */
@@ -360,9 +367,23 @@ export function resolveMove(input: MoveInput): MoveResult {
   const collapsesNeighbour =
     keyboard && keyCollapses(shrinking.collapse, shrinking.size, shrinking.min);
 
-  return redistribute === 'none' || collapsesNeighbour
-    ? moveAdjacent(next)
-    : moveWithStrategy(next, redistribute);
+  const resolve = (from: MoveInput) =>
+    redistribute === 'none' || collapsesNeighbour
+      ? moveAdjacent(from)
+      : moveWithStrategy(from, redistribute);
+  const result = resolve(next);
+
+  // A key gets away from the point the resizer is on, or it would stay there for good whenever the
+  // step is shorter than the tolerance. A point that holds a collapsed pane closed keeps it.
+  const advances = ({ sizes }: MoveResult) =>
+    (sizes[index] - before.size) * Math.sign(delta) > EPSILON;
+  const held = isCollapsed(before) || isCollapsed(after);
+  if (keyboard && !held && result.snappedPoint !== null && !advances(result)) {
+    const free = resolve({ ...next, snap: { ...next.snap, snapPoints: [] } });
+    return advances(free) ? free : result;
+  }
+
+  return result;
 }
 
 /**
@@ -395,9 +416,9 @@ export function resolveLimit(
   const totalSize = before.size + after.size;
   const range = getBeforeRange({
     totalSize,
-    minBeforeSize: before.min,
+    minBeforeSize: before.collapse ? getFloor(before) : before.min,
     maxBeforeSize: before.max,
-    minAfterSize: after.min,
+    minAfterSize: after.collapse ? getFloor(after) : after.min,
     maxAfterSize: after.max,
   });
 

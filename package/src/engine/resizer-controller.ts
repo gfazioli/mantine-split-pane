@@ -227,6 +227,10 @@ export function createResizerController(
     moves.forEach(({ pane, collapsed }) => {
       const startSize = mode === 'pointer' ? dragStart.get(pane.handle)?.size : undefined;
       syncCollapsed(pane.handle, collapsed, startSize ?? pane.size, pane.collapse?.collapsedSize);
+      // The end of a drag stores the ratio of every pane it moved; a key ends here
+      if (mode === 'keyboard') {
+        getPaneInternals(pane.handle)?.keepRatio();
+      }
     });
 
     if (mode === 'pointer') {
@@ -469,6 +473,12 @@ export function createResizerController(
       return;
     }
 
+    // The resizer is gone, and the panes are still there
+    if (!element) {
+      endDrag();
+      return;
+    }
+
     event.preventDefault();
     event.stopPropagation();
 
@@ -646,7 +656,8 @@ export function createResizerController(
   };
 
   /**
-   * Resets both adjacent panes to their initial sizes, or toggles a pane
+   * Resets both adjacent panes to their initial sizes (every pane, when the split
+   * redistributes space), or toggles a pane
    * set to `collapseOnDoubleClick`, then fires the `onDoubleClick` callback.
    * A disabled resizer only fires the callback.
    *
@@ -664,12 +675,26 @@ export function createResizerController(
       if (side) {
         resizerLink.run(side, 'toggle');
       } else {
+        // The panes this resizer moves: with a strategy it may have taken space from any of them
+        const handles = readAround()?.panes.map(({ handle }) => handle) ?? [
+          options.getBefore(),
+          options.getAfter(),
+        ];
+
         options.engine.change(() => {
-          options.getBefore()?.resetInitialSize?.(event);
-          options.getAfter()?.resetInitialSize?.(event);
+          handles.forEach((handle) => handle?.resetInitialSize?.(event));
 
           // Report final sizes after reset
           reportSizes(false);
+          handles
+            .filter((handle) => handle !== options.getBefore() && handle !== options.getAfter())
+            .forEach((handle) => {
+              const pane = readPane(handle, getAxis());
+              if (pane) {
+                pane.handle.notifyResizing?.(pane.box);
+                pane.handle.notifyResizeEnd?.(pane.box);
+              }
+            });
         });
       }
     }

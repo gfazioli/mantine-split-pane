@@ -115,7 +115,10 @@ export interface SplitEngine {
   /** Reports the sizes of a drag in progress to `onSizesChanging` */
   reportChanging: () => void;
 
-  /** Lays the panes out at the controlled `sizes`, or back as they were before a refused change */
+  /**
+   * Lays the panes out at the controlled `sizes` when those or the panes have changed, or back as
+   * they were before a change the parent refused. Runs after every commit.
+   */
   applyControlledSizes: () => void;
 
   /** The controlled size of a pane, `undefined` when it has none */
@@ -176,6 +179,8 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
   // A change to a controlled split that React has not settled yet
   let unsettled: Change | null = null;
   let lastReported: number[] = [];
+  // The controlled sizes the panes were last laid out at, and those panes in order
+  let applied: { key: string; panes: Array<SplitPaneHandlers | null | undefined> } | null = null;
 
   const readPanes = () => {
     const axis = getSplitAxis(options.orientation);
@@ -231,24 +236,23 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
     const start = change;
     change = null;
 
-    if (cancelled) {
-      return;
-    }
+    if (!cancelled) {
+      syncAria();
 
-    syncAria();
-
-    const sizes = getSizes();
-    const changed = differ(sizes, start.sizes);
-
-    if (changed) {
-      options.onSizesChange?.(sizes);
-      options.onChanged?.();
+      const sizes = getSizes();
+      if (differ(sizes, start.sizes)) {
+        options.onSizesChange?.(sizes);
+        options.onChanged?.();
+      }
     }
 
     // Like a React input: the parent has had its say, and the next render settles the panes on
-    // its `sizes`, whether they are the new ones or still the old ones
-    if (options.sizes && (changed || getControlledKey() !== start.controlled)) {
-      unsettled = start;
+    // its `sizes`, whether they are the new ones or still the old ones. Of two changes the parent
+    // refuses in one go, the panes go back to before the first.
+    if (options.sizes) {
+      if (unsettled?.controlled !== start.controlled) {
+        unsettled = start;
+      }
       options.onSettle?.();
     }
   };
@@ -358,17 +362,32 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
 
     applyControlledSizes: () => {
       // While a pane moves the pointer decides: the end of the change settles the rest
-      if (!options.sizes || depth > 0) {
+      if (depth > 0) {
         return;
       }
 
-      const refused = unsettled?.controlled === getControlledKey() ? unsettled : null;
+      const key = getControlledKey();
+      const start = unsettled;
       unsettled = null;
 
-      if (refused) {
-        refused.restore.forEach((restore) => restore());
-      } else {
+      if (!options.sizes || key === undefined) {
+        applied = null;
+        return;
+      }
+
+      const panes = options.getPanes();
+      const same =
+        applied?.key === key &&
+        applied.panes.length === panes.length &&
+        applied.panes.every((pane, index) => pane === panes[index]);
+      applied = { key, panes };
+
+      if (!same) {
         applySizes(options.sizes);
+      } else if (start?.controlled === key) {
+        start.restore.forEach((restore) => restore());
+      } else {
+        return;
       }
 
       syncAria();

@@ -220,11 +220,12 @@ describe('useSplit', () => {
     const { probe } = setup({ panes: three });
     const pane = probe.split.getPaneProps({ index: 0 });
     const resizer = probe.split.getResizerProps({ index: 0 });
+    const container = probe.split.ref;
     probe.setOptions({ panes: three, step: 20 });
     expect(probe.split.getPaneProps({ index: 0 }).ref).toBe(pane.ref);
     expect(probe.split.getResizerProps({ index: 0 }).ref).toBe(resizer.ref);
     expect(probe.split.getResizerProps({ index: 0 }).onKeyDown).toBe(resizer.onKeyDown);
-    expect(probe.split.ref).toBe(probe.split.ref);
+    expect(probe.split.ref).toBe(container);
   });
 
   it('takes the keyboard, the redistribution and the settings of single resizers', () => {
@@ -408,6 +409,54 @@ describe('useSplit', () => {
     expect(probe.split.sizes).toEqual([200, 200, 200]);
     fireEvent.mouseUp(document);
     expect(probe.split.sizes).toEqual([220, 180, 200]);
+  });
+
+  it('gives every pane its own id, whatever its key', () => {
+    const { panes } = setup({
+      panes: [{ id: 'a b' }, { id: 'a-b' }, { id: 'a%20b' }].map((pane) => ({
+        ...pane,
+        initialSize: 200,
+      })),
+    });
+    const ids = panes().map((pane) => pane.id);
+    expect(new Set(ids).size).toBe(3);
+    ids.forEach((id) => expect(id).not.toMatch(/\s/));
+  });
+
+  it('ends a drag when the resizer goes and the panes stay', () => {
+    let split!: UseSplitReturnValue;
+    let hide!: () => void;
+    const onResizeEnd = jest.fn();
+    function Custom() {
+      const [shown, setShown] = React.useState(true);
+      hide = () => act(() => setShown(false));
+      split = useSplit({ panes: three.slice(0, 2), onResizeEnd });
+      return (
+        <div ref={split.ref}>
+          <section {...split.getPaneProps({ index: 0 })} data-kind="pane" />
+          {shown && (
+            <div
+              {...split.getResizerProps({ index: 0 })}
+              data-kind="resizer"
+              style={{ width: 10 }}
+            />
+          )}
+          <section {...split.getPaneProps({ index: 1 })} data-kind="pane" />
+        </div>
+      );
+    }
+    render(<Custom />);
+    fireEvent.mouseDown(screen.getByRole('separator'), { clientX: 205, clientY: 0 });
+    fireEvent.mouseMove(document, { clientX: 225 });
+    expect(split.getSizes()).toEqual([220, 180]);
+
+    hide();
+    fireEvent.mouseMove(document, { clientX: 245 });
+    expect(split.getSizes()).toEqual([220, 180]);
+    expect(split.sizes).toEqual([220, 180]);
+    expect(document.body.style.userSelect).toBe('initial');
+    fireEvent.mouseMove(document, { clientX: 265 });
+    expect(split.getSizes()).toEqual([220, 180]);
   });
 
   it('gives the document back when it unmounts in the middle of a drag', () => {
