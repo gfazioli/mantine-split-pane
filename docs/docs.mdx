@@ -541,7 +541,7 @@ function Demo() {
 
 ## Controlled sizes
 
-`Split` keeps its own sizes unless you pass `sizes`, one per pane in order: numbers in pixels or strings with a CSS unit (`px`, `%`, `rem`, `em`). A percentage is a share of the space the resizers leave, so shares that add up to 100 fill the split exactly. They stand in for `initialWidth` / `initialHeight`, and stay within each pane's min and max. Presets, undo, a layout in the URL or in a store all come down to one state.
+`Split` keeps its own sizes unless you pass `sizes`, one per pane in order: numbers in pixels or strings with a CSS unit (`px`, `%`, `rem`, `em`). A percentage is a share of the space that the resizers and the collapsed panes leave, so shares that add up to 100 fill the split exactly. They stand in for `initialWidth` / `initialHeight`, and stay within each pane's min and max. Presets, undo, a layout in the URL or in a store all come down to one state.
 
 `onSizesChange` receives the size of every pane in pixels **once, when a change ends**: a drag, a key, a double-click, a collapse or an expansion. It works without `sizes` too, and it stays quiet when only the container resizes.
 
@@ -549,7 +549,7 @@ function Demo() {
 
 As in a controlled input, the state decides: if `sizes` stays as it was after `onSizesChange`, the panes go back to it. A double-click still resets to `initialWidth` / `initialHeight`, or to the first `sizes` for a pane without them, and a size at or below `collapsedSize` collapses a [collapsible](#collapsible-panes) pane. A `grow` pane takes the space the others leave, whatever its entry says.
 
-A pane that follows the container, because you gave it a percentage or because it was dragged, goes on following it when you hand back the pixels `onSizesChange` reported: at once, later or from an undo. Pixels of your own stay as they are. To store a layout across visits, or for a window of another size, save shares instead of pixels. A pane collapsed to a rail keeps its pixels, or a wider window would open it:
+A pane that follows the container, because you gave it a percentage or because it was dragged, goes on following it when you hand back the pixels `onSizesChange` reported: at once, later or from an undo. Pixels of your own stay as they are. To store a layout across visits, or for a window of another size, save shares instead of pixels. A pane collapsed to a rail keeps its pixels, or a wider window would open it, and the others share the rest:
 
 ```tsx
 const RAIL = 48; // the `collapsedSize` of your panes, 0 by default
@@ -788,7 +788,7 @@ You can combine `Split.Dynamic` with state management to create fully dynamic la
 
 <Demo data={demos.headless} />
 
-The container is a flex container of yours: a row for `orientation="vertical"` (the default), a column for `"horizontal"`. Give each resizer a size and a look; `data-snapping` and `data-disabled` on the resizers and `data-collapsed` on the panes are there for your styles. Spread the getters before your own props, and merge `style` if you add one.
+The container is a flex container of yours, with the panes as its direct children: a row for `orientation="vertical"` (the default), a column for `"horizontal"`. Give each resizer a size and a look; `data-snapping` and `data-disabled` on the resizers and `data-collapsed` on the panes are there for your styles. Spread the getters before your own props, and merge `style` if you add one.
 
 `sizes` is measured and follows when a change ends, so a drag does not render your component either. For each move, use `onSizesChanging` or `getSizes()`.
 
