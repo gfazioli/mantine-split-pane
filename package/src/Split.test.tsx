@@ -567,6 +567,59 @@ describe('Split', () => {
     expect(resizer).not.toHaveAttribute('data-snapping');
   });
 
+  describe('the end of a drag', () => {
+    const touchStart = (resizer: HTMLElement) =>
+      fireEvent.touchStart(resizer, { touches: [{ clientX: 305, clientY: 0 }] });
+
+    it.each(['touchend', 'touchcancel'])('gives text selection back on %s', (type) => {
+      const onResizeEnd = jest.fn();
+      const { resizer, sizes } = setupSplit({ resizerProps: { onResizeEnd } });
+
+      touchStart(resizer);
+      expect(document.body.style.userSelect).toBe('none');
+      fireEvent.touchMove(document, { touches: [{ clientX: 355, clientY: 0 }] });
+      expect(sizes()).toEqual(['350px', '650px']);
+
+      fireEvent(document, new Event(type));
+      expect(document.body.style.userSelect).toBe('initial');
+      expect(onResizeEnd).toHaveBeenCalledTimes(1);
+
+      fireEvent.touchMove(document, { touches: [{ clientX: 405, clientY: 0 }] });
+      expect(sizes()).toEqual(['350px', '650px']);
+    });
+
+    it('comes when the split unmounts, without calling back', () => {
+      const onResizeEnd = jest.fn();
+      const onResizing = jest.fn();
+      const setters = { hide: () => {} };
+
+      function Harness() {
+        const [shown, setShown] = React.useState(true);
+        setters.hide = () => setShown(false);
+        return shown ? (
+          <Split>
+            <Split.Pane initialWidth={300}>Pane 1</Split.Pane>
+            <Split.Resizer onResizeEnd={onResizeEnd} onResizing={onResizing} />
+            <Split.Pane initialWidth={700}>Pane 2</Split.Pane>
+          </Split>
+        ) : null;
+      }
+
+      render(<Harness />);
+      const { resizer } = wireSplit(true);
+      const removeListener = jest.spyOn(document, 'removeEventListener');
+
+      press(resizer);
+      act(() => setters.hide());
+
+      expect(document.body.style.userSelect).toBe('initial');
+      expect(removeListener).toHaveBeenCalledWith('mousemove', expect.any(Function));
+      expect(onResizing).not.toHaveBeenCalled();
+      expect(onResizeEnd).not.toHaveBeenCalled();
+      removeListener.mockRestore();
+    });
+  });
+
   describe('a ref on Split.Pane (#95)', () => {
     it('receives the pane handlers with manual resizers, as an object ref and as a callback ref', () => {
       const objectRef = React.createRef<SplitPaneHandlers>();
