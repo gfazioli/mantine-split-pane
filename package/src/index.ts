@@ -7,6 +7,7 @@ export type {
   SplitRedistributeFn,
   SplitRedistributePane,
 } from './engine/move';
+export type { SplitHandlers } from './engine/split-engine';
 
 export { SplitPane } from './Pane/SplitPane';
 export type {

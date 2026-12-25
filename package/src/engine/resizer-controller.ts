@@ -235,6 +235,10 @@ export function createResizerController(
       const startSize = mode === 'pointer' ? dragStart.get(pane.handle)?.size : undefined;
       syncCollapsed(pane.handle, collapsed, startSize ?? pane.size, pane.collapse?.collapsedSize);
     });
+
+    if (mode === 'pointer') {
+      options.engine.reportChanging();
+    }
   };
 
   /**
@@ -348,8 +352,6 @@ export function createResizerController(
       before.notifyResizeEnd?.(beforePaneSizes);
       after.notifyResizeEnd?.(afterPaneSizes);
     }
-
-    options.engine.syncAria();
   };
 
   /**
@@ -413,7 +415,9 @@ export function createResizerController(
     targetPane.style[axis] = `${nextTargetSize}px`;
     otherPane.style[axis] = `${targetSize + otherSize - nextTargetSize}px`;
 
-    if (!rail) {
+    if (rail) {
+      options.engine.syncAria();
+    } else {
       syncCollapsed(target, collapse, targetSize, settings.collapsedSize);
       // The divider leaves any snap zone it was in
       reportSnap(null);
@@ -423,7 +427,20 @@ export function createResizerController(
     return true;
   };
 
-  const resizerLink: SplitResizerLink = { run: runCollapse };
+  const resizerLink: SplitResizerLink = {
+    run: (side, action) => {
+      // A rail follows a new `collapsedSize`, it is not a change the user made
+      if (action === 'rail') {
+        return runCollapse(side, action);
+      }
+
+      let ran = false;
+      options.engine.change(() => {
+        ran = runCollapse(side, action);
+      });
+      return ran;
+    },
+  };
 
   /**
    * The pane Enter (any collapsible pane) or a double-click (one with `collapseOnDoubleClick`)
@@ -509,6 +526,7 @@ export function createResizerController(
 
     const panes = getPanes();
     if (!panes) {
+      options.engine.endChange(true);
       return;
     }
 
@@ -523,7 +541,7 @@ export function createResizerController(
         handle.onResizeEnd?.(measurePane(handle.splitPane));
       }
     });
-    options.engine.syncAria();
+    options.engine.endChange();
   };
 
   /**
@@ -541,6 +559,11 @@ export function createResizerController(
     event.preventDefault();
     event.stopPropagation();
 
+    // Already dragging: a second mouse button, or a second finger
+    if (dragging) {
+      return;
+    }
+
     dragStart.clear();
     borrowedFrom.clear();
     readAround()?.panes.forEach(({ handle, size }) =>
@@ -554,6 +577,7 @@ export function createResizerController(
     document.body.style.webkitUserSelect = 'none';
 
     dragging = true;
+    options.engine.beginChange();
 
     if (event.type === 'mousedown') {
       document.addEventListener('mousemove', handleMove);
@@ -602,8 +626,7 @@ export function createResizerController(
       event.stopPropagation();
 
       const deltaSign = (code === 'ArrowRight') === options.engine.isReversed() ? -1 : 1;
-      processSize(delta * deltaSign, 'keyboard');
-      options.engine.syncAria();
+      options.engine.change(() => processSize(delta * deltaSign, 'keyboard'));
       return;
     }
 
@@ -612,16 +635,14 @@ export function createResizerController(
       event.stopPropagation();
 
       const deltaSign = code === 'ArrowDown' ? 1 : -1;
-      processSize(delta * deltaSign, 'keyboard');
-      options.engine.syncAria();
+      options.engine.change(() => processSize(delta * deltaSign, 'keyboard'));
       return;
     }
 
     if (event.key === 'Home' || event.key === 'End') {
       event.preventDefault();
       event.stopPropagation();
-      moveToLimit(event.key === 'Home' ? 'min' : 'max');
-      options.engine.syncAria();
+      options.engine.change(() => moveToLimit(event.key === 'Home' ? 'min' : 'max'));
       return;
     }
 
@@ -636,7 +657,7 @@ export function createResizerController(
       if (side) {
         event.preventDefault();
         event.stopPropagation();
-        runCollapse(side, 'toggle');
+        resizerLink.run(side, 'toggle');
       }
       return;
     }
@@ -663,13 +684,15 @@ export function createResizerController(
       const side = pickToggleSide('doubleClick');
 
       if (side) {
-        runCollapse(side, 'toggle');
+        resizerLink.run(side, 'toggle');
       } else {
-        options.getBefore()?.resetInitialSize?.(event);
-        options.getAfter()?.resetInitialSize?.(event);
+        options.engine.change(() => {
+          options.getBefore()?.resetInitialSize?.(event);
+          options.getAfter()?.resetInitialSize?.(event);
 
-        // Report final sizes after reset
-        reportSizes(false);
+          // Report final sizes after reset
+          reportSizes(false);
+        });
       }
     }
 

@@ -2,6 +2,7 @@ import { render } from '@mantine-tests/core';
 import { DirectionProvider, useDirection } from '@mantine/core';
 import { act, fireEvent, screen } from '@testing-library/react';
 import React from 'react';
+import type { SplitHandlers } from './engine/split-engine';
 import type { SplitPaneHandlers } from './Pane/SplitPane';
 import { Split } from './Split';
 
@@ -1445,6 +1446,309 @@ describe('Split', () => {
       const { drag, sizes } = wireThreePanes();
       drag(0)(150);
       expect(sizes()).toEqual([350, 100, 150]);
+    });
+  });
+
+  describe('controlled sizes and splitRef (#58)', () => {
+    type Sizes = Array<number | string>;
+
+    /**
+     * Three controlled panes in a 620 pixel container. `accept` turns the reported sizes into the
+     * next state; without it the parent refuses every change.
+     */
+    function setupControlled({
+      initial = [200, 200, 200] as Sizes,
+      accept,
+      live = false,
+      splitProps = {},
+      paneProps = {},
+    }: {
+      initial?: Sizes;
+      accept?: (sizes: number[]) => Sizes;
+      live?: boolean;
+      splitProps?: TestSplitProps;
+      paneProps?: TestPaneProps;
+    } = {}) {
+      const onSizesChange = jest.fn();
+      const onSizesChanging = jest.fn();
+      const splitRef = React.createRef<SplitHandlers>();
+      const setters = { setSizes: (_sizes: Sizes) => {} };
+
+      function Harness() {
+        const [sizes, setSizes] = React.useState(initial);
+        setters.setSizes = setSizes;
+
+        return (
+          <Split
+            autoResizers
+            sizes={sizes}
+            onSizesChange={(next) => {
+              onSizesChange(next);
+              accept && setSizes(accept(next));
+            }}
+            onSizesChanging={(next) => {
+              onSizesChanging(next);
+              live && setSizes(next);
+            }}
+            splitRef={splitRef}
+            {...splitProps}
+          >
+            {[0, 1, 2].map((i) => (
+              <Split.Pane key={i} initialWidth={200} {...paneProps}>
+                Pane {i + 1}
+              </Split.Pane>
+            ))}
+          </Split>
+        );
+      }
+
+      render(<Harness />);
+      const three = wireThreePanes();
+      jest
+        .spyOn(three.panes[0].parentElement!, 'getBoundingClientRect')
+        .mockReturnValue({ width: 620, height: 200 } as DOMRect);
+
+      return {
+        ...three,
+        onSizesChange,
+        onSizesChanging,
+        splitRef,
+        setSizes: (sizes: Sizes) => act(() => setters.setSizes(sizes)),
+      };
+    }
+
+    it('lays the panes out at the sizes, in any unit, instead of the initial ones', () => {
+      const { sizes, setSizes } = setupControlled({ initial: [100, 300, 200] });
+      expect(sizes()).toEqual([100, 300, 200]);
+      setSizes(['50%', '10rem', '150px']);
+      expect(sizes()).toEqual([310, 160, 150]);
+    });
+
+    it('keeps the sizes within the limits of each pane', () => {
+      const { sizes, setSizes } = setupControlled({ paneProps: { minWidth: 100, maxWidth: 350 } });
+      setSizes([20, 500, 200]);
+      expect(sizes()).toEqual([100, 350, 200]);
+    });
+
+    it('reports a drag once at its end, and stays where the parent agrees', () => {
+      const { drag, sizes, onSizesChange } = setupControlled({ accept: (next) => next });
+      const to = drag(0);
+      to(20);
+      to(50);
+      expect(onSizesChange).not.toHaveBeenCalled();
+      fireEvent.mouseUp(document);
+      expect(onSizesChange.mock.calls).toEqual([[[250, 150, 200]]]);
+      expect(sizes()).toEqual([250, 150, 200]);
+    });
+
+    it('goes back when the parent keeps its sizes', () => {
+      const onCollapseChange = jest.fn();
+      const { drag, key, sizes, onSizesChange } = setupControlled({
+        paneProps: { collapsible: true, collapseThreshold: 50, onCollapseChange },
+      });
+
+      drag(0)(50);
+      expect(sizes()).toEqual([250, 150, 200]);
+      fireEvent.mouseUp(document);
+      expect(sizes()).toEqual([200, 200, 200]);
+
+      key(0, 'ArrowRight');
+      expect(sizes()).toEqual([200, 200, 200]);
+
+      key(0, 'Enter');
+      expect(sizes()).toEqual([200, 200, 200]);
+      expect(onCollapseChange.mock.calls).toEqual([[true], [false]]);
+      expect(onSizesChange.mock.calls).toEqual([
+        [[250, 150, 200]],
+        [[208, 192, 200]],
+        [[0, 400, 200]],
+      ]);
+    });
+
+    it('settles on what the parent makes of a change', () => {
+      const snapTo50 = (sizes: number[]) => sizes.map((size) => Math.round(size / 50) * 50);
+      const { drag, sizes } = setupControlled({ accept: snapTo50 });
+      drag(0)(40);
+      fireEvent.mouseUp(document);
+      expect(sizes()).toEqual([250, 150, 200]);
+    });
+
+    it('says nothing for a press that moves nothing', () => {
+      const { drag, onSizesChange } = setupControlled({ accept: (next) => next });
+      drag(0);
+      fireEvent.mouseUp(document);
+      expect(onSizesChange).not.toHaveBeenCalled();
+    });
+
+    it('reports every move of a drag to onSizesChanging, and only the moves', () => {
+      const { drag, key, sizes, onSizesChanging } = setupControlled({
+        accept: (next) => next,
+        live: true,
+      });
+      const to = drag(0);
+      to(20);
+      to(20);
+      to(50);
+      expect(sizes()).toEqual([250, 150, 200]);
+      fireEvent.mouseUp(document);
+      expect(onSizesChanging.mock.calls).toEqual([[[220, 180, 200]], [[250, 150, 200]]]);
+      expect(sizes()).toEqual([250, 150, 200]);
+
+      key(0, 'ArrowRight');
+      expect(onSizesChanging).toHaveBeenCalledTimes(2);
+    });
+
+    it('leaves a drag in progress alone, and applies the parent sizes at its end', () => {
+      const { drag, sizes, setSizes } = setupControlled();
+      drag(0)(50);
+      setSizes([100, 100, 400]);
+      expect(sizes()).toEqual([250, 150, 200]);
+      fireEvent.mouseUp(document);
+      expect(sizes()).toEqual([100, 100, 400]);
+    });
+
+    it('resets to the initial sizes on a double-click, and reports them', () => {
+      const { resizers, sizes, onSizesChange } = setupControlled({
+        initial: [100, 300, 200],
+        accept: (next) => next,
+      });
+      fireEvent.doubleClick(resizers[0]);
+      expect(sizes()).toEqual([200, 200, 200]);
+      expect(onSizesChange.mock.calls).toEqual([[[200, 200, 200]]]);
+    });
+
+    it('collapses a pane at its collapsed size, and opens it again', () => {
+      const onCollapseChange = jest.fn();
+      const { panes, sizes, setSizes } = setupControlled({
+        paneProps: { collapsible: true, minWidth: 100, collapsedSize: 20, onCollapseChange },
+      });
+      setSizes([0, 400, 200]);
+      expect(sizes()).toEqual([20, 400, 200]);
+      expect(panes[0]).toHaveAttribute('data-collapsed');
+      setSizes([200, 200, 200]);
+      expect(panes[0]).not.toHaveAttribute('data-collapsed');
+      expect(onCollapseChange.mock.calls).toEqual([[true], [false]]);
+    });
+
+    it('scales a dragged layout with the container, and a percentage by itself', () => {
+      const container = mockContainerResize();
+      try {
+        const { drag, sizes, setSizes, panes } = setupControlled({ accept: (next) => next });
+        container.resize(620);
+        drag(0)(110);
+        fireEvent.mouseUp(document);
+        expect(sizes()).toEqual([310, 90, 200]);
+        container.resize(1240);
+        expect(sizes()).toEqual([620, 180, 200]);
+
+        const root = panes[0].parentElement!;
+        (root.getBoundingClientRect as jest.Mock).mockReturnValue({ width: 1240, height: 200 });
+        setSizes(['25%', 180, 200]);
+        expect(sizes()).toEqual([310, 180, 200]);
+        (root.getBoundingClientRect as jest.Mock).mockReturnValue({ width: 620, height: 200 });
+        container.resize(620);
+        expect(sizes()[0]).toBe(155);
+      } finally {
+        container.restore();
+      }
+    });
+
+    describe('splitRef', () => {
+      function setupRef(paneProps: TestPaneProps = {}, splitProps: TestSplitProps = {}) {
+        const splitRef = React.createRef<SplitHandlers>();
+        const onSizesChange = jest.fn();
+        const three = setupThreePanes({ splitRef, onSizesChange, ...splitProps }, [
+          paneProps,
+          paneProps,
+          paneProps,
+        ]);
+        return { ...three, splitRef, onSizesChange };
+      }
+
+      it('reads and sets the sizes of an uncontrolled split, and tells its panes', () => {
+        const events = { onResizing: jest.fn(), onResizeEnd: jest.fn() };
+        const { splitRef, sizes, onSizesChange } = setupRef(events);
+
+        act(() => splitRef.current!.setSizes([150, undefined, '250px']));
+        expect(sizes()).toEqual([150, 200, 250]);
+        expect(splitRef.current!.getSizes()).toEqual([150, 200, 250]);
+        expect(onSizesChange.mock.calls).toEqual([[[150, 200, 250]]]);
+        expect(events.onResizeEnd.mock.calls).toEqual([
+          [{ width: 150, height: 200 }],
+          [{ width: 250, height: 200 }],
+        ]);
+      });
+
+      it('resets every pane', () => {
+        const { splitRef, sizes, onSizesChange } = setupRef();
+        act(() => splitRef.current!.setSizes([300, 100, 200]));
+        act(() => splitRef.current!.resetAll());
+        expect(sizes()).toEqual([200, 200, 200]);
+        expect(onSizesChange).toHaveBeenLastCalledWith([200, 200, 200]);
+      });
+
+      it('collapses and expands a pane by index', () => {
+        const { splitRef, sizes, onSizesChange } = setupRef({ collapsible: true });
+        act(() => splitRef.current!.collapse(0));
+        expect(sizes()).toEqual([0, 400, 200]);
+        act(() => splitRef.current!.toggleCollapse(0));
+        expect(sizes()).toEqual([200, 200, 200]);
+        act(() => splitRef.current!.collapse(2));
+        act(() => splitRef.current!.expand(2));
+        act(() => splitRef.current!.expand(9));
+        expect(sizes()).toEqual([200, 200, 200]);
+        expect(onSizesChange).toHaveBeenCalledTimes(4);
+      });
+
+      it('asks the parent of a controlled split', () => {
+        const refused = setupControlled();
+        act(() => refused.splitRef.current!.setSizes([300, 100, 200]));
+        expect(refused.onSizesChange).toHaveBeenCalledWith([300, 100, 200]);
+        expect(refused.sizes()).toEqual([200, 200, 200]);
+      });
+
+      it('counts a pane collapsed from a drag event as part of that drag', () => {
+        const paneRef = React.createRef<SplitPaneHandlers>();
+        const onSizesChange = jest.fn();
+        let closed = false;
+        const { drag } = setupThreePanes({ onSizesChange }, [
+          {
+            onResizing: () => {
+              if (!closed) {
+                closed = true;
+                paneRef.current!.collapse!();
+              }
+            },
+          },
+          {},
+          { collapsible: true, ref: paneRef },
+        ]);
+        drag(0)(10);
+        expect(onSizesChange).not.toHaveBeenCalled();
+        fireEvent.mouseUp(document);
+        expect(onSizesChange).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('does not report a drag cut short by unmounting', () => {
+      const onSizesChange = jest.fn();
+      const setters = { hide: () => {} };
+      function Harness() {
+        const [shown, setShown] = React.useState(true);
+        setters.hide = () => setShown(false);
+        return shown ? (
+          <Split autoResizers onSizesChange={onSizesChange}>
+            <Split.Pane initialWidth={300}>Pane 1</Split.Pane>
+            <Split.Pane initialWidth={700}>Pane 2</Split.Pane>
+          </Split>
+        ) : null;
+      }
+      render(<Harness />);
+      const { resizer, dragTo } = wireSplit(true);
+      press(resizer);
+      dragTo(400);
+      act(() => setters.hide());
+      expect(onSizesChange).not.toHaveBeenCalled();
     });
   });
 

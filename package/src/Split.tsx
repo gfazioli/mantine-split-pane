@@ -9,10 +9,21 @@ import {
   useStyles,
 } from '@mantine/core';
 import { useIsomorphicEffect, useMergedRef, useResizeObserver } from '@mantine/hooks';
-import React, { cloneElement, isValidElement, useMemo, useState } from 'react';
+import React, {
+  cloneElement,
+  isValidElement,
+  useImperativeHandle,
+  useMemo,
+  useReducer,
+  useState,
+} from 'react';
 import { SplitDynamic } from './Dynamic';
 import type { SplitRedistribute } from './engine/move';
-import { createSplitEngine, type SplitEngineOptions } from './engine/split-engine';
+import {
+  createSplitEngine,
+  type SplitEngineOptions,
+  type SplitHandlers,
+} from './engine/split-engine';
 import { useResponsiveValue } from './hooks/use-responsive-value';
 import { useSplitResizerOrientation } from './hooks/use-split-resizer-orientation';
 import { SplitPane, type SplitPaneHandlers } from './Pane/SplitPane';
@@ -60,6 +71,27 @@ export interface SplitBaseProps extends SplitResizerContextProps {
    */
   redistribute?: SplitRedistribute;
 
+  /**
+   * Controlled sizes along the split axis, one per pane in order: numbers in pixels or strings with
+   * a CSS unit, within each pane's min and max. They stand in for `initialWidth` / `initialHeight`,
+   * which a double-click still resets to. A resize that leaves them as they are is undone when it
+   * ends, as in a controlled input.
+   */
+  sizes?: Array<number | string>;
+
+  /**
+   * Event called with the size of every pane in pixels when a change ends: a drag, a key, a
+   * double-click, a collapse or an expansion, `setSizes()` or `resetAll()`. Not called when the
+   * container resizes.
+   */
+  onSizesChange?: (sizes: number[]) => void;
+
+  /** Event called with the size of every pane in pixels while a drag changes them */
+  onSizesChanging?: (sizes: number[]) => void;
+
+  /** Receives the imperative handlers of the whole split */
+  splitRef?: React.Ref<SplitHandlers>;
+
   /** Split children — typically `Split.Pane` and `Split.Resizer` elements */
   children: React.ReactNode;
 }
@@ -100,6 +132,10 @@ export const Split = factory<SplitFactory>((_props) => {
     inline,
     autoResizers,
     redistribute,
+    sizes,
+    onSizesChange,
+    onSizesChanging,
+    splitRef,
 
     orientation: propOrientation,
     opacity,
@@ -255,10 +291,15 @@ export const Split = factory<SplitFactory>((_props) => {
     }) ?? []) as React.ReactNode[];
   }
 
+  const [settleCount, settle] = useReducer((count: number) => count + 1, 0);
   const engineOptions: SplitEngineOptions = {
     orientation,
     redistribute,
     getPanes: () => paneRefs.map((paneRef) => paneRef.current),
+    sizes,
+    onSizesChange,
+    onSizesChanging,
+    onSettle: settle,
   };
   const [engine] = useState(() => createSplitEngine(engineOptions));
 
@@ -270,6 +311,15 @@ export const Split = factory<SplitFactory>((_props) => {
   );
 
   useIsomorphicEffect(() => engine.commit(engineOptions));
+
+  // The key, not the array: `sizes={[300, 500]}` is a new one on every render
+  const sizesKey = sizes && JSON.stringify(sizes);
+  useIsomorphicEffect(
+    () => engine.applyControlledSizes(),
+    [engine, sizesKey, settleCount, childrenCount]
+  );
+
+  useImperativeHandle(splitRef, () => engine.handlers, [engine]);
 
   // After the panes' own effects, which set their sizes
   React.useEffect(() => engine.syncAria());

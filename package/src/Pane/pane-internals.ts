@@ -37,6 +37,18 @@ export interface SplitPaneInternals {
   /** Records a collapse or an expansion, and fires `onCollapseChange` when the state changes */
   setCollapsed: (collapsed: boolean, preCollapseSize?: number) => void;
 
+  /**
+   * Gives the pane a size from outside a drag, a number in pixels or a string with a CSS unit,
+   * within its min and max. A collapsible pane collapses at its `collapsedSize` or below it.
+   */
+  applySize: (size: number | string) => void;
+
+  /** Resets the pane to its initial size, without an event */
+  reset: () => void;
+
+  /** Remembers the pane as it is now; returns the function that brings it back */
+  capture: () => () => void;
+
   /** The resizers on each side of the pane, linked by the resizers themselves */
   resizers: { before?: SplitResizerLink; after?: SplitResizerLink };
 }

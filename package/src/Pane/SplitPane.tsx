@@ -10,7 +10,11 @@ import {
 } from '@mantine/core';
 import { useIsomorphicEffect } from '@mantine/hooks';
 import React, { useEffect, useId, useImperativeHandle, useState } from 'react';
-import { createPaneController, type PaneControllerOptions } from '../engine/pane-controller';
+import {
+  createPaneController,
+  type PaneController,
+  type PaneControllerOptions,
+} from '../engine/pane-controller';
 import { useResponsiveValue } from '../hooks/use-responsive-value';
 import { SplitResizerVariant } from '../Resizer/SplitResizer';
 import { useSplitContext } from '../Split.context';
@@ -252,6 +256,7 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     collapsedSize,
     collapseOnDoubleClick,
     containerSize: ctx.containerSize,
+    getControlledSize: () => ctx.engine.getControlledSize(controller.handle),
     onResizeStart,
     onResizing,
     onResizeEnd,
@@ -259,7 +264,9 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
     onCollapseChange,
     onCollapsedRender: setCollapsed,
   };
-  const [controller] = useState(() => createPaneController(controllerOptions));
+  const [controller]: [PaneController, unknown] = useState(() =>
+    createPaneController(controllerOptions)
+  );
 
   useIsomorphicEffect(() => controller.commit(controllerOptions));
 
@@ -274,10 +281,27 @@ export const SplitPane = factory<SplitPaneFactory>((_props) => {
 
   // Apply the sizes on mount, and again when the orientation or a size setting changes (a new prop
   // value, a breakpoint)
-  useEffect(() => {
-    controller.applyInitialSizes();
-    ctx.engine.syncAria();
-  }, [controller, ctx.engine, ctx.orientation, initialWidth, minWidth, initialHeight, minHeight]);
+  useEffect(
+    () => controller.applyInitialSizes(),
+    [controller, ctx.orientation, initialWidth, minWidth, initialHeight, minHeight]
+  );
+
+  // The resizers announce these sizes and limits; a breakpoint can change them without Split
+  useEffect(
+    () => ctx.engine.syncAria(),
+    [
+      ctx.engine,
+      ctx.orientation,
+      initialWidth,
+      initialHeight,
+      minWidth,
+      minHeight,
+      maxWidth,
+      maxHeight,
+      collapsible,
+      collapsedSize,
+    ]
+  );
 
   // A layout effect, so it runs before the resizers' passive relinking drops their links, and
   // before paint

@@ -37,6 +37,9 @@ export interface PaneControllerOptions {
   /** The container's size, `undefined` or zeros until it is measured */
   containerSize?: ContainerSize;
 
+  /** The pane's entry in the split's controlled `sizes`, which stands in for its initial size */
+  getControlledSize?: () => PaneSize | undefined;
+
   onResizeStart?: () => void;
   onResizing?: (size: SPLIT_PANE_SIZE) => void;
   onResizeEnd?: (size: SPLIT_PANE_SIZE) => void;
@@ -60,7 +63,10 @@ export interface PaneController {
    */
   commit: (options: PaneControllerOptions) => void;
 
-  /** Applies the initial sizes: on mount, and when the orientation or a size setting changes */
+  /**
+   * Applies the initial sizes, or the controlled one: on mount, and when the orientation or a size
+   * setting changes
+   */
   applyInitialSizes: () => void;
 
   /** Moves a collapsed pane to its `collapsedSize` when that changes */
@@ -205,9 +211,21 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
     options.onCollapseChange?.(next);
   };
 
+  /** Resets the pane to its initial size, recomputed from the current percentage if applicable */
+  const reset = () => {
+    if (!element) {
+      return;
+    }
+
+    clearDragRatio();
+    setCollapsed(false);
+
+    const axis = getAxis();
+    element.style[axis] = withPx(getInitialSize(axis) ?? 'auto');
+  };
+
   /**
-   * Resets the pane to its initial size, recomputed from the current percentage if applicable.
-   * Triggered by double-clicking the adjacent resizer.
+   * Resets the pane to its initial size. Triggered by double-clicking the adjacent resizer.
    *
    * @param event - The originating mouse event from the resizer double-click
    */
@@ -219,13 +237,63 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
       return;
     }
 
-    clearDragRatio();
-    setCollapsed(false);
-
-    const axis = getAxis();
-    element.style[axis] = withPx(getInitialSize(axis) ?? 'auto');
-
+    reset();
     options.onResetInitialSize?.(event);
+  };
+
+  const writeSize = (size: PaneSize) => {
+    const axis = getAxis();
+    const target = getSizeInPixel(size, axis);
+
+    if (!element || target === undefined) {
+      return;
+    }
+
+    const collapse = getCollapse(axis);
+    const collapses = !!collapse && target <= collapse.collapsedSize;
+    const current = element.getBoundingClientRect()[axis];
+
+    clearDragRatio();
+    setCollapsed(collapses, collapses && current > collapse.collapsedSize ? current : undefined);
+    element.style[axis] = `${collapses ? collapse.collapsedSize : clampToLimits(target, axis)}px`;
+  };
+
+  const applySize = (size: PaneSize) => {
+    const axis = getAxis();
+
+    // The size the pane already has, handed back in pixels after a drag: the pane keeps the ratio
+    // the drag left, so it goes on following the container
+    if (
+      element &&
+      typeof size === 'number' &&
+      Number.isFinite(parseFloat(element.style[axis])) &&
+      Math.abs(element.getBoundingClientRect()[axis] - size) < 0.5
+    ) {
+      return;
+    }
+
+    writeSize(size);
+  };
+
+  const capture = () => {
+    const before = {
+      width: element?.style.width ?? '',
+      height: element?.style.height ?? '',
+      collapsed,
+      preCollapseSize,
+      dragRatio,
+    };
+
+    return () => {
+      if (!element) {
+        return;
+      }
+
+      setCollapsed(before.collapsed);
+      element.style.width = before.width;
+      element.style.height = before.height;
+      ({ preCollapseSize, dragRatio } = before);
+    };
   };
 
   /** Stores the pane's share of the container, so it survives a container resize */
@@ -238,7 +306,14 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
     }
   };
 
-  const internals: SplitPaneInternals = { getCollapse, setCollapsed, resizers: {} };
+  const internals: SplitPaneInternals = {
+    getCollapse,
+    setCollapsed,
+    applySize,
+    reset,
+    capture,
+    resizers: {},
+  };
 
   // Prefer the resizer before the pane, whose other side is the previous pane, as Mantine's
   // Splitter does; the one after it when that cannot act (no resizer, or a collapsed neighbour)
@@ -303,6 +378,14 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
       }
 
       const axis = getAxis();
+      const controlledSize = options.getControlledSize?.();
+
+      if (controlledSize !== undefined) {
+        element.style[axis === 'width' ? 'height' : 'width'] = 'auto';
+        writeSize(controlledSize);
+        return;
+      }
+
       const width = getInitialSize('width');
       const height = getInitialSize('height');
 
@@ -382,11 +465,13 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
         return;
       }
 
+      const declared = options.getControlledSize?.() ?? getInitial(axis);
+
       if (dragRatio !== null) {
         // Preserve the drag ratio
         element.style[axis] = `${clampToLimits(dragRatio * size[axis], axis)}px`;
-      } else if (isPercentageValue(getInitial(axis))) {
-        const next = getSizeInPixel(getInitial(axis));
+      } else if (isPercentageValue(declared)) {
+        const next = getSizeInPixel(declared);
         if (next !== undefined) {
           element.style[axis] = `${clampToLimits(next, axis)}px`;
         }
