@@ -51,16 +51,20 @@ function layOut(container: HTMLElement) {
     const pane = (isResizer ? null : child.querySelector<HTMLElement>('[data-pane]')) ?? child;
     const written = parseFloat(pane.style[axis]);
     // What the stylesheet does to a resizer of a controlled split
-    const rigid = collapsed || style.flexShrink === '0' || container.dataset.controlled;
+    const rigid = isResizer && container.dataset.controlled;
     return {
       child,
-      base: Number.isNaN(written) ? (isResizer ? RESIZER : CONTENT) : written,
+      base: Number.isNaN(written)
+        ? isResizer
+          ? RESIZER
+          : Number(pane.dataset.content ?? CONTENT)
+        : written,
       margin:
         axis === 'width'
           ? px(style.marginLeft) + px(style.marginRight)
           : px(style.marginTop) + px(style.marginBottom),
       grow: grow && !collapsed ? 1 : 0,
-      shrink: collapsed || (isResizer && rigid) ? 0 : 1,
+      shrink: collapsed || rigid || style.flexShrink === '0' ? 0 : 1,
     };
   });
   const gap = px(window.getComputedStyle(container).getPropertyValue('column-gap'));
@@ -421,6 +425,32 @@ describe('Split in a layout', () => {
       expect(sizes()).toEqual([240, 240, 120]);
     });
 
+    it('takes no pixels for a collapsed pane that is not displayed', () => {
+      const { sizes, empty } = setup({
+        size: 1000,
+        initial: [48, '100%'],
+        panes: [{ collapsible: true, collapsedSize: 48, style: { display: 'none' } }, {}],
+      });
+      expect(sizes()).toEqual([0, 990]);
+      expect(empty()).toBe(0);
+    });
+
+    it.each([1220, 635])('is filled when the container grows to %s during a drag', (size) => {
+      const { root, resizers, sizes, empty } = setup({ ...thirds, size: 620 });
+      const { left } = resizers()[0].getBoundingClientRect();
+      fireEvent.mouseDown(resizers()[0], { clientX: left + 5 });
+      fireEvent.mouseMove(document, { clientX: left + 35 });
+      resize(size);
+      fireEvent.mouseMove(document, { clientX: left + 65 });
+      fireEvent.mouseUp(document);
+      expect(empty()).toBe(0);
+      const [first, , third] = sizes();
+      expect(first / third).toBeCloseTo(210 / 150, 1);
+      resize(2020);
+      expect(empty()).toBe(0);
+      expect(root).toBeInTheDocument();
+    });
+
     it('changes with the resizers', () => {
       const { drag, sizes, empty } = setup({ ...thirds, size: 820 });
       drag(0, 40);
@@ -595,6 +625,25 @@ describe('Split in a layout', () => {
     });
   });
 
+  // The sizes 4.2.2 opens with, on this same flexbox
+  it.each([
+    ['a size and text', [{ initialWidth: 300 }, {}], [900, 1500], [281.75, 528.86]],
+    ['a percentage and text', [{ initialWidth: '30%' }, {}], [900, 1500], [235.51, 574.92]],
+    ['text and text', [{}, {}], [400, 1500], [83.23, 726.83]],
+    [
+      'text between two sizes',
+      [{ initialWidth: 200 }, {}, { initialWidth: 200 }],
+      [9, 1500, 9],
+      [157.64, 488.95, 157.64],
+    ],
+  ])('opens as it always has with %s', (_, panes, content, expected) => {
+    const { sizes } = setup({
+      size: 820,
+      panes: panes.map((pane, index) => ({ ...pane, 'data-content': content[index] })),
+    });
+    expect(sizes()).toEqual(expected);
+  });
+
   it('keeps a percentage given with `setSizes` a percentage', () => {
     const { splitRef, sizes, empty } = setup({
       size: 620,
@@ -649,6 +698,30 @@ describe('useSplit in a layout', () => {
     const { sizes, empty } = setupHook(wrapped, 610, ['25%', '75%']);
     expect(sizes()).toEqual([150, 450]);
     expect(empty()).toBe(0);
+  });
+
+  it('reports a pane that opens as the page shows it', () => {
+    space = 610;
+    const onSizesChange = jest.fn();
+    const splitRef = { current: null as unknown as ReturnType<typeof useSplit> };
+    function Hook() {
+      const split = useSplit({
+        panes: [{ initialSize: 300, collapsible: true }, { initialSize: 500 }],
+        onSizesChange,
+      });
+      splitRef.current = split;
+      return (
+        <div ref={split.ref} data-testid="split" style={{ display: 'flex' }}>
+          <div data-pane {...split.getPaneProps({ index: 0 })} />
+          <div {...split.getResizerProps({ index: 0 })} />
+          <div data-pane {...split.getPaneProps({ index: 1 })} />
+        </div>
+      );
+    }
+    render(<Hook />);
+    act(() => splitRef.current.collapse(0));
+    act(() => splitRef.current.setSizes([400, 500]));
+    expect(onSizesChange.mock.lastCall![0]).toEqual(splitRef.current.getSizes());
   });
 
   it('never shrinks a resizer', () => {

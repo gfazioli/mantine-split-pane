@@ -120,6 +120,12 @@ export interface SplitEngine {
    */
   writePanes: (write: () => void) => void;
 
+  /**
+   * Gives the panes of a controlled split the strip a container leaves when it grows during a drag
+   * (a scrollbar that goes away), before `endChange` reports them
+   */
+  fillAfterDrag: () => void;
+
   /** Runs `change` between `beginChange` and `endChange` */
   change: (change: () => void) => void;
 
@@ -165,6 +171,8 @@ interface Change {
   controlled: string | undefined;
   /** The panes before it, for a controlled split: only that one can refuse the change */
   panes: Snapshots;
+  /** The space they left empty */
+  empty: number;
 }
 
 /** The panes as they were, in order, `undefined` for one that was not mounted */
@@ -314,7 +322,9 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
         size === undefined || size === null
           ? collapse?.collapsed
           : !isPercentageValue(size) && collapsesAt(pane?.toPixels(size, free) ?? NaN, collapse);
-      return collapse && collapsed ? rest - collapse.collapsedSize : rest;
+      return collapse && collapsed && children.some((child) => child.contains(elements[index]))
+        ? rest - collapse.collapsedSize
+        : rest;
     }, free);
     return Math.max(0, space);
   };
@@ -322,6 +332,15 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
   const capturePanes = (): Snapshots => {
     const space = getSpace();
     return getInternals().map((pane) => pane?.capture(space));
+  };
+
+  /** The strip the panes of a controlled split leave at the end of the space they share */
+  const getEmpty = () => {
+    const axis = getSplitAxis(options.orientation);
+    return readPanes().reduce(
+      (rest, { size, collapse }) => (collapse?.collapsed ? rest : rest - size),
+      getSpace()
+    );
   };
 
   const writePanes = (write: () => void) => {
@@ -366,6 +385,7 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
         sizes: lastReported,
         controlled: getControlledKey(),
         panes: options.sizes ? capturePanes() : [],
+        empty: options.sizes ? getEmpty() : 0,
       };
     }
   };
@@ -563,6 +583,19 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
     getSpace: (size) => getSpace(size),
 
     writePanes,
+
+    fillAfterDrag: () => {
+      if (!options.sizes || !change) {
+        return;
+      }
+
+      const empty = getEmpty();
+      if (empty - change.empty > 1) {
+        const space = getSpace();
+        getInternals().forEach((pane) => pane?.keepRatio(space - empty));
+        getInternals().forEach((pane) => pane?.follow(space));
+      }
+    },
 
     change: runChange,
 

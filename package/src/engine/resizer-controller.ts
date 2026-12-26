@@ -535,6 +535,7 @@ export function createResizerController(
         handle.onResizeEnd?.(pane.box);
       }
     });
+    options.engine.fillAfterDrag();
     options.engine.endChange();
   };
 
