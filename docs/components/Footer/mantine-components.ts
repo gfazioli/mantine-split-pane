@@ -82,7 +82,6 @@ export const mantineComponentsDataDisplay: MantineComponentLink[] = [
     title: 'Orb',
     href: 'https://gfazioli.github.io/mantine-orb',
     newWindow: true,
-    new: true,
   },
   {
     key: 'qr-code',
@@ -140,6 +139,13 @@ export const mantineComponentsInputsNavigation: MantineComponentLink[] = [
     title: 'Select Stepper',
     href: 'https://gfazioli.github.io/mantine-select-stepper',
     newWindow: true,
+  },
+  {
+    key: 'wallet',
+    title: 'Wallet',
+    href: 'https://gfazioli.github.io/mantine-wallet',
+    newWindow: true,
+    new: true,
   },
 ];
 
