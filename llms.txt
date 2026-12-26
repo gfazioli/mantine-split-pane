@@ -1,0 +1,2914 @@
+# @gfazioli/mantine-split-pane
+
+> A Mantine component that manages split panes allows users to divide and resize content areas within a layout efficiently
+
+- Version: 4.3.0
+- Install: `npm install @gfazioli/mantine-split-pane`
+- Import: `import { Split } from '@gfazioli/mantine-split-pane';`
+- Styles, required once at the root of the application, after `@mantine/core/styles.css`: `import '@gfazioli/mantine-split-pane/styles.css';`
+- Requires: @mantine/core >=9.0.0, @mantine/hooks >=9.0.0, react ^18.x || ^19.x, react-dom ^18.x || ^19.x
+- Documentation: https://gfazioli.github.io/mantine-split-pane/
+- Source: https://github.com/gfazioli/mantine-split-pane
+
+> **Upgrading from an older major version?** See the [Upgrade guide](https://gfazioli.github.io/mantine-split-pane/?t=migrations) for breaking changes and step-by-step migration instructions.
+
+## Installation
+
+```bash
+npm install @gfazioli/mantine-split-pane
+```
+
+After installation import package styles at the root of your application:
+
+```tsx
+import '@gfazioli/mantine-split-pane/styles.css';
+```
+
+You can import styles within a layer `@layer mantine-split-pane` by importing `@gfazioli/mantine-split-pane/styles.layer.css` file.
+
+```tsx title=src/index.tsx highlight={4}
+import '@gfazioli/mantine-split-pane/styles.layer.css';
+```
+
+## Comparison with Mantine core Splitter
+
+Since version 9.3, Mantine core ships a first-party [Splitter](https://mantine.dev/core/splitter/) component, built on the headless [use-splitter](https://mantine.dev/hooks/use-splitter/) hook. The basics overlap — resizable panes, keyboard resizing, full Styles API — but the two make different trade-offs.
+
+| Capability | Split | Core Splitter |
+| --- | --- | --- |
+| **Fully themeable standalone resizer**: 7 variants, colors, gradients, hover states, knob, custom cursors and custom content — core offers lineSize, handleColor, handleIcon and the Styles API, but no standalone reusable resizer, variants or gradients | Yes | No |
+| **Snap points**: snapPoints, snapTolerance, snapFrom and the onSnap callback | Yes | No |
+| **Double-click reset**: Both restore panes by double-clicking the resizer — Split to each pane's initialWidth / initialHeight, core to its default ratio (on by default since Mantine 9.3.2, toggle via resetOnDoubleClick) | Yes | Yes |
+| **Sizing in CSS units**: Split: px, %, rem and em for sizes and min/max constraints — core: percentages summing to 100, plus fixed px / rem panes since 9.4, which turn numbers and % into shares of the leftover space | Yes | Yes |
+| **Responsive orientation**: orientation accepts Mantine breakpoint maps, e.g. base horizontal, md vertical | Yes | No |
+| **Responsive sizing values**: Pane sizes, min/max, resizer size and snapPoints accept Mantine breakpoint maps | Yes | No |
+| **Config-driven layouts**: Split.Dynamic generates panes and resizers from a PaneConfig array | Yes | No |
+| **Container resize tracking**: Split: % panes and dragged panes keep their ratio, grow panes flex — core: flexible panes keep their share. In both, fixed-size panes keep their size until the container is too small for them, and min / max still clamp | Yes | Yes |
+| **Keyboard resizing**: Both: arrows with step and shiftStep, Home / End, and Enter to collapse or expand a collapsible pane — in Split, Escape leaves the resizer | Yes | Yes |
+| **Resize lifecycle events**: Split: per pane and per resizer, fired on drag, keyboard and double-click — core: onResizeStart / onResizeEnd (handleIndex, sizes) on pointer drag only, while onSizeChange fires on any size change (drag, keyboard, double-click reset, collapse) | Yes | Yes |
+| **Imperative API via ref**: Split: splitRef for the whole split (sizes, reset, collapse, expand) and a ref on each pane — core: splitterRef for the whole splitter (sizes, collapse, expand) | Yes | Yes |
+| **Per-handle settings**: Split: each Split.Resizer you write takes its own variant, size, knob, step and snap points, overriding what Split cascades, and its own resize events (with autoResizers, every resizer shares the Split settings) — core: getHandleProps(index) since 9.8.2, which sets withHandle and element props per handle | Yes | Yes |
+| **Collapsible panes**: Both: collapsible, collapseThreshold (the minimum by default), an event on every collapse and expansion, Enter, and collapse / expand / toggle through a ref — Split: per pane, with collapsedSize for a rail that stays visible and an opt-in collapseOnDoubleClick — core: onCollapseChange(index, collapsed) and splitterRef on the whole splitter | Yes | Yes |
+| **Disabled handles**: Both ignore dragging, keyboard resizing and the double-click reset, leave the tab order and set aria-disabled and data-disabled — Split: disabled on Split.Resizer, on Split to lock every resizer, or in Split.Dynamic's resizerProps — core: getHandleProps(index) returns disabled: true since 9.8.2 | Yes | Yes |
+| **Controlled sizes**: Split: sizes in px, %, rem or em, onSizesChange when a change ends and onSizesChanging while a drag moves — core: sizes and onSizeChange, called on every move | Yes | Yes |
+| **Space redistribution strategies**: Both: nearest, equal or a custom function across non-adjacent panes | Yes | Yes |
+| **Screen-reader semantics**: Both: the WAI-ARIA separator pattern, with role, aria-orientation and aria-valuenow / min / max — Split adds aria-controls | Yes | Yes |
+| **RTL support**: Both follow DirectionProvider: drag and arrow keys invert in right-to-left layouts — Split also follows a dir attribute on any element around it | Yes | Yes |
+| **Headless hook**: Split: useSplit, with CSS units, snap points and no render while a drag moves — core: use-splitter | Yes | Yes |
+
+**When to use which.** Reach for the core `Splitter` when you need a simple proportional layout with first-party support. Reach for `Split` when the resizer look and feel is part of your design (variants, gradients, knobs, custom content), when you need snap points or responsive breakpoint-driven layouts, or when panes are generated dynamically from configuration.
+
+## Usage
+
+The main component for creating a Split pane is `Split`, which accepts two or more children, `Split.Pane`. Between each `Split.Pane` you need to add a `Split.Resizer` component. The `Split.Resizer` component is used to manage the resizing of the panes.
+
+```tsx
+import { Split, SplitProps } from '@gfazioli/mantine-split-pane';
+import { Paper, Title } from '@mantine/core';
+
+function Demo() {
+  const paperProps = { withBorder: true, w: '100%', h: '100%' };
+
+  return (
+    <Split >
+      <Split.Pane>
+        <Paper {...paperProps}>
+          <Title>Pane number 1</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Resizer />
+
+      <Split.Pane>
+        <Paper {...paperProps}>
+          <Title>Pane number 2</Title>
+        </Paper>
+      </Split.Pane>
+    </Split>
+  );
+}
+```
+
+> **Note well**
+>
+> In the example above, the `Paper` component's width and height are set to `100%` to fill the available space. Below are examples without this setting.
+
+## Video tutorial
+
+[Build a resizable split layout](https://www.youtube.com/watch?v=mRwKh7Q8foo): Install SplitPane, split a layout into two panes with a draggable divider, limit how far it moves, restyle it, snap it to the widths you choose and reset it with a double click.
+
+## Inline
+
+By default, each `Split` is displayed using `flex`, but in case you want to display the panels inline, you can use the `inline` prop.
+
+```tsx
+import { Split, type SplitProps } from '@gfazioli/mantine-split-pane';
+import { Paper, Title } from '@mantine/core';
+function Demo() {
+  return (
+    <>
+      <Split
+
+      >
+        <Split.Pane>
+          <Paper withBorder>
+            <Title>Pane 1a</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane>
+          <Paper withBorder>
+            <Title>Pane 2a</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+
+      <Split
+
+      >
+        <Split.Pane>
+          <Paper withBorder>
+            <Title>Pane 1b</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane>
+          <Paper withBorder>
+            <Title>Pane 2b</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+    </>
+  );
+}
+```
+
+## Responsive Orientation
+
+You can set the `orientation` prop to be responsive by passing an object with breakpoints as keys and orientations as values. E.g `{ base: 'horizontal', md: 'vertical' }`. Resize the browser window to see the orientation of the split panes change based on the viewport size.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper, Stack, Title } from '@mantine/core';
+
+const paperProps = { withBorder: true, w: '100%', h: '100%' };
+
+function Demo() {
+  return (
+    <Stack>
+      <Split w="100%" h={320} orientation={{ base: 'horizontal', md: 'vertical' }}>
+        <Split.Pane>
+          <Paper {...paperProps}>
+            <Title>Pane 1</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane grow>
+          <Paper {...paperProps}>
+            <Title>Pane 2</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+    </Stack>
+  );
+}
+```
+
+## Responsive Sizing
+
+You can set pane size props (`initialWidth`, `initialHeight`, `minWidth`, `maxWidth`, `minHeight`, `maxHeight`) to be responsive by passing an object with breakpoints as keys. This uses the same pattern as `orientation`. Resize the browser window to see the pane sizes change based on the viewport size.
+
+Additionally, panes with percentage-based sizes (e.g. `initialWidth="50%"`) will automatically recalculate proportionally when the container is resized. If you manually drag a resizer and then resize the container, the drag position is preserved as a ratio and scales proportionally.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper, Stack, Title } from '@mantine/core';
+
+const paperProps = { withBorder: true, w: '100%', h: '100%' };
+
+function Demo() {
+  return (
+    <Stack>
+      <Split w="100%" h={320}>
+        <Split.Pane
+          initialWidth={{ base: '100%', md: '30%' }}
+          minWidth={{ base: 100, lg: 200 }}
+        >
+          <Paper {...paperProps}>
+            <Title>Sidebar</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane grow>
+          <Paper {...paperProps}>
+            <Title>Main Content</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+    </Stack>
+  );
+}
+```
+
+## Container Resize
+
+Panes with percentage-based sizes (e.g. `initialWidth="30%"`) automatically recalculate proportionally when the container is resized. If you manually drag a resizer and then resize the container, the drag position is preserved as a ratio and scales proportionally. Resize the browser window to see this behavior in action.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper, Stack, Title } from '@mantine/core';
+
+const paperProps = { withBorder: true, w: '100%', h: '100%' };
+
+function Demo() {
+  return (
+    <Stack>
+      <Split w="100%" h={320}>
+        <Split.Pane initialWidth="30%" minWidth={100}>
+          <Paper {...paperProps}>
+            <Title>30% Pane</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane grow>
+          <Paper {...paperProps}>
+            <Title>Growing Pane</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane initialWidth="20%" minWidth={80}>
+          <Paper {...paperProps}>
+            <Title>20% Pane</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+    </Stack>
+  );
+}
+```
+
+## Gradient variant
+
+When `variant` prop is set to `gradient`, you can control gradient with `gradient` prop, it accepts an object with `from`, `to` and `deg` properties. If the `gradient` prop is not set, `Split.Resizer` will use `theme.defaultGradient` which can be configured on the `theme` object. `gradient` prop is ignored when variant is not gradient.
+
+Note that `variant="gradient"` supports only linear gradients with two colors. If you need a more complex gradient, then use Styles API to modify `Split.Resizer` styles.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper, Title } from '@mantine/core';
+import { useLocalStorage } from '@mantine/hooks';
+
+function Demo() {
+  const paperProps = {
+    withBorder: true,
+    w: '100%',
+    h: '100%',
+  };
+
+  return (
+    <Split h={300}>
+      <Split.Pane>
+        <Paper {...paperProps}>
+          <Title>Pane 1</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Resizer
+        variant="gradient"
+        gradient={{ from: 'red', to: 'lime', deg: 0 }}
+        hoverGradient={{
+          from: 'blue',
+          to: 'black',
+          deg: 0,
+        }}
+      />
+
+      <Split.Pane grow>
+        <Paper {...paperProps}>
+          <Title>Pane 2</Title>
+        </Paper>
+      </Split.Pane>
+    </Split>
+  );
+}
+```
+
+## Auto Resizers
+
+Starting from version 2.6, you can use the `autoResizers` prop to automatically insert `Split.Resizer` components between `Split.Pane` components. This simplifies the JSX structure and makes the code cleaner, especially when working with multiple panes or dynamic layouts.
+
+When `autoResizers` is set to `true`, you only need to define the `Split.Pane` components, and the resizers will be automatically inserted between them.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper } from '@mantine/core';
+
+function Demo() {
+  return (
+    <Split autoResizers w="100%" h={400}>
+      <Split.Pane initialWidth={300}>
+        <Paper withBorder w="100%" h="100%">
+          <h1>Pane 1</h1>
+          <p>First pane with fixed initial width</p>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Pane grow>
+        <Paper withBorder w="100%" h="100%">
+          <h1>Pane 2</h1>
+          <p>Growing pane that fills available space</p>
+        </Paper>
+      </Split.Pane>
+    </Split>
+  );
+}
+```
+
+### Auto Resizers with Three Panes
+
+The `autoResizers` prop also works seamlessly with three or more panes. In the example below, two panes have fixed initial widths while the middle pane grows to fill the available space.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper } from '@mantine/core';
+
+function Demo() {
+  return (
+    <Split autoResizers w="100%" h={400}>
+      <Split.Pane initialWidth={200}>
+        <Paper withBorder w="100%" h="100%">
+          <h1>Pane 1</h1>
+          <p>First pane with fixed initial width</p>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Pane grow>
+        <Paper withBorder w="100%" h="100%">
+          <h1>Pane 2</h1>
+          <p>Growing pane that fills available space</p>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Pane initialWidth={200}>
+        <Paper withBorder w="100%" h="100%">
+          <h1>Pane 3</h1>
+          <p>Third pane with fixed initial width</p>
+        </Paper>
+      </Split.Pane>
+    </Split>
+  );
+}
+```
+
+### Auto Resizers with Multiple Panes
+
+The `autoResizers` prop is particularly useful when working with multiple panes. In the example below, five panes are defined without explicitly adding resizers between them.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper, Title } from '@mantine/core';
+
+function Demo() {
+  return (
+    <Split autoResizers w="100%" h={400}>
+      <Split.Pane minWidth={100} initialWidth={150}>
+        <Paper withBorder w="100%" h="100%">
+          <Title order={3}>Pane 1</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Pane minWidth={100} initialWidth={200}>
+        <Paper withBorder w="100%" h="100%">
+          <Title order={3}>Pane 2</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Pane grow>
+        <Paper withBorder w="100%" h="100%">
+          <Title order={3}>Pane 3 (Grow)</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Pane minWidth={100} initialWidth={180}>
+        <Paper withBorder w="100%" h="100%">
+          <Title order={3}>Pane 4</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Pane minWidth={100} initialWidth={150}>
+        <Paper withBorder w="100%" h="100%">
+          <Title order={3}>Pane 5</Title>
+        </Paper>
+      </Split.Pane>
+    </Split>
+  );
+}
+```
+
+### Auto Resizers with Horizontal Orientation
+
+The `autoResizers` prop works seamlessly with both vertical and horizontal orientations. In the example below, the panes are arranged horizontally with automatic resizer insertion.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper } from '@mantine/core';
+
+function Demo() {
+  return (
+    <Split autoResizers orientation="horizontal" h={400}>
+      <Split.Pane initialHeight={150}>
+        <Paper withBorder w="100%" h="100%">
+          <h1>Top Pane</h1>
+          <p>Fixed height pane at the top</p>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Pane grow>
+        <Paper withBorder w="100%" h="100%">
+          <h1>Middle Pane</h1>
+          <p>Growing pane in the middle</p>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Pane initialHeight={150}>
+        <Paper withBorder w="100%" h="100%">
+          <h1>Bottom Pane</h1>
+          <p>Fixed height pane at the bottom</p>
+        </Paper>
+      </Split.Pane>
+    </Split>
+  );
+}
+```
+
+### Auto Resizers with Custom Props
+
+When using `autoResizers`, all automatically inserted resizers inherit props from the parent `Split` component. In the example below, the `variant`, `size`, and `color` props are set on the `Split` component and automatically applied to all resizers.
+
+```tsx
+import { Paper } from '@mantine/core';
+import { Split } from '@gfazioli/mantine-split-pane';
+
+function Demo() {
+  return (
+    <Split autoResizers variant="dotted" size="lg" color="blue" w="100%" h={400}>
+      <Split.Pane initialWidth="30%">
+        <Paper withBorder w="100%" h="100%">
+          <h1>Sidebar</h1>
+          <p>30% width pane</p>
+        </Paper>
+      </Split.Pane>
+      <Split.Pane grow>
+        <Paper withBorder w="100%" h="100%">
+          <h1>Main Content</h1>
+          <p>All resizers inherit dotted variant from Split component</p>
+        </Paper>
+      </Split.Pane>
+      <Split.Pane initialWidth="25%">
+        <Paper withBorder w="100%" h="100%">
+          <h1>Info Panel</h1>
+          <p>25% width pane</p>
+        </Paper>
+      </Split.Pane>
+    </Split>
+  );
+}
+```
+
+> **Note well**
+>
+> When using `autoResizers`, the automatically inserted resizers inherit all props from the parent `Split` component (such as `variant`, `size`, `color`, etc.). If you need custom behavior for a specific resizer, you can still manually insert a `Split.Resizer` component at that position, and it will not be duplicated.
+
+## Split.Resizer component
+
+Starting from version 2, the `Split.Resizer` component is a child component of `Split` and allows setting some props for the resizer management. It is the component that will be used to resize the panes.
+
+You don't need to set the `Split.Resizer` properties for each resizer, as they inherit these properties from the `Split` component.
+
+In the example below, the first instance shows the `Split.Resizer` component inheriting props from the `Split` component. In contrast, the second instance shows the `Split.Resizer` component with its own props.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper, Stack, Title } from '@mantine/core';
+
+function Demo() {
+  return (
+    <Stack>
+      <Split color="red" size="xl">
+        <Split.Pane>
+          <Paper withBorder>
+            <Title>Pane 1</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane>
+          <Paper withBorder>
+            <Title>Pane 2</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane>
+          <Paper withBorder>
+            <Title>Pane 3</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+
+      <Split>
+        <Split.Pane>
+          <Paper withBorder>
+            <Title>Pane 1</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer color="red" size="xl" />
+
+        <Split.Pane>
+          <Paper withBorder>
+            <Title>Pane 2</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer color="green" size="md" />
+
+        <Split.Pane>
+          <Paper withBorder>
+            <Title>Pane 2</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+    </Stack>
+  );
+}
+```
+
+### Snap points
+
+You can make a resizer snap to common pane sizes by setting `snapPoints` and `snapTolerance`. These props are available on both `Split` and `Split.Resizer`.
+
+- `Split` provides default snap behavior to all child resizers.
+- `Split.Resizer` can override those values for a specific divider.
+- When using `autoResizers`, the generated resizers inherit `snapPoints` and `snapTolerance` from `Split`.
+
+By default, snap points are interpreted as the size in pixels of the pane before the resizer: the left pane in vertical mode and the top pane in horizontal mode.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper, Stack, Text, Title } from '@mantine/core';
+
+function Pane({ title }: { title: string }) {
+  return (
+    <Paper withBorder w="100%" h="100%" p="md">
+      <Title order={4}>{title}</Title>
+    </Paper>
+  );
+}
+
+function Demo() {
+  return (
+    <Stack>
+      <Text>
+        Drag a resizer near 200, 400, or 600 pixels to snap.
+      </Text>
+
+      <Split autoResizers snapPoints={[200, 400, 600]} snapTolerance={20}>
+        <Split.Pane initialWidth={240}>
+          <Pane title="Pane 1" />
+        </Split.Pane>
+
+        <Split.Pane initialWidth={320}>
+          <Pane title="Pane 2" />
+        </Split.Pane>
+
+        <Split.Pane grow>
+          <Pane title="Pane 3" />
+        </Split.Pane>
+      </Split>
+
+      <Split snapPoints={[200, 400, 600]} snapTolerance={20}>
+        <Split.Pane initialWidth={240}>
+          <Pane title="Pane 1" />
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane initialWidth={320}>
+          <Pane title="Pane 2" />
+        </Split.Pane>
+
+        <Split.Resizer snapPoints={[450]} />
+
+        <Split.Pane grow>
+          <Pane title="Pane 3" />
+        </Split.Pane>
+      </Split>
+    </Stack>
+  );
+}
+```
+
+#### Percentages, responsive sets, snap from "after", and onSnap callback
+
+`snapPoints` accepts **percentage strings** (e.g. `'50%'`, resolved against the combined size of the two adjacent panes) as well as **Mantine breakpoint maps** for responsive snap sets:
+
+```tsx
+<Split autoResizers snapPoints={['25%', '50%', '75%']}>
+  <Split.Pane initialWidth={300}>Primary content</Split.Pane>
+  <Split.Pane>Secondary content</Split.Pane>
+</Split>
+
+<Split autoResizers snapPoints={{ base: [200, 400], md: [300, 500, 700] }}>
+  <Split.Pane initialWidth={300}>Primary content</Split.Pane>
+  <Split.Pane>Secondary content</Split.Pane>
+</Split>
+```
+
+Set `snapFrom="after"` to interpret each value as the target size of the pane **after** the resizer (useful when you want a panel to collapse to a fixed width on the right or bottom edge):
+
+```tsx
+<Split autoResizers snapPoints={[200, 400]} snapFrom="after">
+  <Split.Pane initialWidth={300}>Primary content</Split.Pane>
+  <Split.Pane>Secondary content</Split.Pane>
+</Split>
+```
+
+The `onSnap` callback on `Split.Resizer` is fired once when the resizer enters a snap zone (with the pixel value of the snap point, expressed in the `snapFrom` reference) and once when it leaves (with `null`). It is not fired on every pointer tick.
+
+```tsx
+<Split.Resizer
+  snapPoints={[200, 400, 600]}
+  onSnap={(point) => {
+    if (point !== null) {
+      console.log('Snapped to', point);
+    }
+  }}
+/>
+```
+
+While the resizer is inside a snap zone, the root element exposes a `data-snapping` attribute. You can target it in CSS to highlight the divider, show a marker, or play a subtle transition.
+
+```tsx
+import { useState } from 'react';
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Badge, Group, Paper, Stack, Text, Title } from '@mantine/core';
+
+function Demo() {
+  const [snappedPoint, setSnappedPoint] = useState<number | null>(null);
+
+  return (
+    <Stack>
+      <Group>
+        <Text size="sm">Current snap point:</Text>
+        <Badge color={snappedPoint === null ? 'gray' : 'teal'} variant="light">
+          {snappedPoint === null ? 'off' : `${snappedPoint}px`}
+        </Badge>
+      </Group>
+
+      {/* Percentages + onSnap callback */}
+      <Split snapPoints={['25%', '50%', '75%']} snapTolerance={24}>
+        <Split.Pane initialWidth={300}>Before</Split.Pane>
+        <Split.Resizer onSnap={setSnappedPoint} />
+        <Split.Pane grow>After</Split.Pane>
+      </Split>
+
+      {/* Snap relative to the "after" pane */}
+      <Split autoResizers snapPoints={[200, 400]} snapFrom="after" snapTolerance={20}>
+        <Split.Pane initialWidth={300}>Before</Split.Pane>
+        <Split.Pane grow>After</Split.Pane>
+      </Split>
+
+      {/* Responsive snap sets */}
+      <Split autoResizers snapPoints={{ base: [200, 400], md: [250, 500, 750] }} snapTolerance={20}>
+        <Split.Pane initialWidth={300}>Before</Split.Pane>
+        <Split.Pane grow>After</Split.Pane>
+      </Split>
+    </Stack>
+  );
+}
+```
+
+### onResizeStart, onResizing, and onResizeEnd events
+
+The `Split.Resizer` provides the same events `onResizeStart`, `onResizing`, and `onResizeEnd` that are [available](https://gfazioli.github.io/mantine-split-pane/#onresizestart-onresizing-and-onresizeend-events-1) in the `Split.Pane`. However, pay attention to the difference in the parameter found in `onResizing` and `onResizeEnd`. In the case of the `Split.Resizer`, the parameter is an object with the properties `width` and `height` for both panes; the one on the left (or top) `beforePane` and the one on the right (or bottom) `afterPane`.
+
+> Since `v4.1.2`, `onResizing` and `onResizeEnd` also fire once after a **double-click reset** with the post-reset sizes, so consumers tracking pane dimensions don't need a separate `onDoubleClick` handler to react to the reset.
+
+```tsx
+export type SPLIT_PANE_RESIZE_SIZES = {
+  beforePane: {
+    width: number;
+    height: number;
+  };
+  afterPane: {
+    width: number;
+    height: number;
+  };
+};
+```
+
+The events released are therefore:
+
+```tsx
+export interface SplitResizerProps {
+  /** Event called when resizer is double clicked */
+  onDoubleClick?: (
+    event: React.MouseEvent<HTMLButtonElement>
+  ) => void;
+
+  /** Event called when pane size starts changing */
+  onResizeStart?: () => void;
+
+  /** Event called when pane size changes */
+  onResizing?: (sizes: SPLIT_PANE_RESIZE_SIZES) => void;
+
+  /** Event called when pane size changes */
+  onResizeEnd?: (sizes: SPLIT_PANE_RESIZE_SIZES) => void;
+}
+```
+
+```tsx
+import { useState } from 'react';
+import { Split, SPLIT_PANE_RESIZE_SIZES, SplitProps } from '@gfazioli/mantine-split-pane';
+import { Code, Paper, Stack, Title } from '@mantine/core';
+
+function Demo() {
+  const [start, setStart] = useState(false);
+  const [end, setEnd] = useState<SPLIT_PANE_RESIZE_SIZES>();
+  const [resizing, setResizing] = useState<SPLIT_PANE_RESIZE_SIZES>();
+
+  return (
+    <Stack>
+      <Split>
+        <Split.Pane>
+          <Paper withBorder w="100%" mih="100%">
+            <Title>Pane 1</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer
+          onResizeStart={() => {
+            setStart(true);
+          }}
+          onResizeEnd={(sizes) => {
+            setStart(false);
+            setEnd(sizes);
+          }}
+          onResizing={setResizing}
+        />
+
+        <Split.Pane grow>
+          <Paper withBorder w="100%" mih="100%">
+            <Title>Pane 2</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+
+      <Stack gap={2}>
+        <Code>Start: {start ? 'true' : 'false'}</Code>
+        <Code>
+          End (beforePane): w={end?.beforePane.width} h={end?.beforePane.height}
+        </Code>
+        <Code>
+          End (afterPane): w={end?.afterPane.width} h={end?.afterPane.height}
+        </Code>
+        <Code>
+          Resizing (beforePane): w={resizing?.beforePane.width} h={resizing?.beforePane.height}
+        </Code>
+        <Code>
+          Resizing (afterPane): w={resizing?.afterPane.width} h={resizing?.afterPane.height}
+        </Code>
+      </Stack>
+    </Stack>
+  );
+}
+```
+
+### Custom Resizer Content
+
+Starting from `v4.1.1`, `Split.Resizer` accepts arbitrary `children`. The resizer renders an `UnstyledButton` under the hood, so anything you pass as children is rendered inside it — useful for adding a drag-affordance icon, a label, or a custom visual handle next to (or in place of) the default knob.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Center } from '@mantine/core';
+import { IconGripVertical } from '@tabler/icons-react';
+
+<Split.Resizer>
+  <Center h="100%">
+    <IconGripVertical size={14} stroke={1.5} />
+  </Center>
+</Split.Resizer>;
+```
+
+> If you want your custom content to take the place of the default knob entirely, pair it with `withKnob={false}` (or `knobAlwaysOn={false}`) on the parent `Split` or on the individual `Split.Resizer`.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Center, Paper, Title } from '@mantine/core';
+import { IconArrowsHorizontal, IconGripVertical } from '@tabler/icons-react';
+
+function Demo() {
+  return (
+    <Split size="xl" withKnob={false}>
+      <Split.Pane>
+        <Paper withBorder>
+          <Title order={4} ta="center" py="md">Pane 1</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Resizer>
+        <Center h="100%">
+          <IconGripVertical size={14} stroke={1.5} />
+        </Center>
+      </Split.Resizer>
+
+      <Split.Pane>
+        <Paper withBorder>
+          <Title order={4} ta="center" py="md">Pane 2</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Resizer>
+        <Center h="100%">
+          <IconArrowsHorizontal size={14} stroke={1.5} />
+        </Center>
+      </Split.Resizer>
+
+      <Split.Pane>
+        <Paper withBorder>
+          <Title order={4} ta="center" py="md">Pane 3</Title>
+        </Paper>
+      </Split.Pane>
+    </Split>
+  );
+}
+```
+
+### Disabled resizer
+
+Set `disabled` to lock a divider that must stay put, such as the edge of a fixed toolbar or of a locked inspector. A disabled resizer ignores the pointer, touch and the keyboard, skips the double-click reset, snap points and collapsing, and fires none of `onResizeStart`, `onResizing`, `onResizeEnd` and `onSnap`. The `collapse()` and `expand()` of an adjacent [collapsible pane](https://gfazioli.github.io/mantine-split-pane/#collapsible-panes) still work, and fire the resizer's `onResizing` / `onResizeEnd`, so code can fold a pane whose divider the user cannot move. Your own `onDoubleClick` still runs, as the handler you pass to a disabled handle of Mantine's `Splitter` does.
+
+The resizer leaves the tab order (`tabIndex={-1}`) but stays in the DOM with `aria-disabled="true"`, as the core `Splitter` does, and it carries `data-disabled` for styling. It shows the default cursor, and hovering it reveals neither the hover color nor the knob.
+
+`disabled` cascades like the other resizer props: set it on `Split` to lock every resizer, `autoResizers` included, override it on a single `Split.Resizer`, or put it in the `resizerProps` of a `Split.Dynamic` pane.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper, Title } from '@mantine/core';
+
+function Demo() {
+  return (
+    <Split>
+      <Split.Pane initialWidth={180}>
+        <Paper withBorder w="100%" mih="100%" p="md">
+          <Title order={4}>Toolbar</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Resizer disabled />
+
+      <Split.Pane grow>
+        <Paper withBorder w="100%" mih="100%" p="md">
+          <Title order={4}>Content</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Resizer />
+
+      <Split.Pane initialWidth={200}>
+        <Paper withBorder w="100%" mih="100%" p="md">
+          <Title order={4}>Inspector</Title>
+        </Paper>
+      </Split.Pane>
+    </Split>
+  );
+}
+```
+
+## Split.Pane component
+
+The `Split.Pane` component is a child component of `Split` and allows setting some props for panel management. It is the container which will be resized by the `Split.Resizer` component. It's very important because you can set the initial size of the pane, the minimum and maximum size of the pane, and the `grow` property.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Code, Paper, Stack, Title } from '@mantine/core';
+
+function Demo() {
+  return (
+    <Stack>
+      <Code>
+        initialWidth={200} | initialWidth={300}
+      </Code>
+      <Split>
+        <Split.Pane initialWidth={200}>
+          <Paper withBorder>
+            <Title>Pane 1</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane initialWidth={300}>
+          <Paper withBorder>
+            <Title>Pane 2</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+
+      <Code>
+        initialWidth={400}, minWidth={100} | initialWidth={200}, minWidth={50}
+      </Code>
+      <Split>
+        <Split.Pane initialWidth={400} minWidth={100}>
+          <Paper withBorder>
+            <Title>Pane 1</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane initialWidth={200} minWidth={50}>
+          <Paper withBorder>
+            <Title>Pane 2</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+
+      <Code>initialWidth="33%", maxWidth="40%"</Code>
+      <Split>
+        <Split.Pane initialWidth="33%" maxWidth="40%">
+          <Paper withBorder>
+            <Title>Pane 1</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane initialWidth="33%" maxWidth="40%">
+          <Paper withBorder>
+            <Title>Pane 2</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane initialWidth="33%" maxWidth="40%">
+          <Paper withBorder>
+            <Title>Pane 3</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+    </Stack>
+  );
+}
+```
+
+### initialWidth, initialHeight
+
+The initial size as well as the min and max size of the pane can be set using the `initialWidth`, `initialHeight`, `minWidth`, `maxWidth`, `minHeight`, and `maxHeight` props. You may use a numeric value or a string with a CSS unit (`px`, `%`, `rem`, `em`) for the size of the pane. The `initialWidth` and `initialHeight` props are used to set the initial size of the pane, while the `minWidth`, `maxWidth`, `minHeight`, and `maxHeight` props are used to set the minimum and maximum size of the pane.
+
+```tsx
+import { useState } from 'react';
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Button, Group, Paper, Stack, Title } from '@mantine/core';
+
+function Demo() {
+  const [mode, setMode] = useState<'horizontal' | 'vertical'>('vertical');
+
+  const paperProps = { withBorder: true, w: '100%', h: '100%',};
+
+  return (
+    <Stack>
+      <Split orientation={mode}>
+        <Split.Pane initialWidth={200} initialHeight={200}>
+          <Paper {...paperProps}>
+            <Title>Pane 1</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane initialWidth="40%" initialHeight={400}>
+          <Paper {...paperProps}>
+            <Title>Pane 2</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+      <Group>
+        <Button onClick={() => setMode((c) => (c === 'horizontal' ? 'vertical' : 'horizontal'))}>
+          Change orientation
+        </Button>
+      </Group>
+    </Stack>
+  );
+}
+```
+
+### minWidth, maxWidth, minHeight, maxHeight
+
+The minimum and maximum sizes of the panes can be set using the `minWidth`, `maxWidth`, `minHeight`, and `maxHeight` props. These props allow you to control the resizing behavior of the panes, ensuring they do not shrink or grow beyond specified limits.
+
+```tsx
+import { useState } from 'react';
+import { Split, SPLIT_PANE_SIZE } from '@gfazioli/mantine-split-pane';
+import { Button, Code, Group, Paper, Stack, Title } from '@mantine/core';
+
+function Demo() {
+  const [mode, setMode] = useState<'horizontal' | 'vertical'>('vertical');
+
+  const [firstPaneSize, setFirstPaneSize] = useState<SPLIT_PANE_SIZE>();
+  const [secondPaneSize, setSecondPaneSize] = useState<SPLIT_PANE_SIZE>();
+
+  const paperProps = { withBorder: true, w: '100%', h: '100%' };
+
+  return (
+    <Stack>
+      <Split orientation={mode}>
+        <Split.Pane
+          initialWidth={200}
+          initialHeight={200}
+          minWidth={180}
+          maxWidth={300}
+          onResizing={setFirstPaneSize}
+        >
+          <Paper {...paperProps}>
+            <Title>Pane 1</Title>
+            <Stack gap={2}>
+              <Code>initialWidth: 200</Code>
+              <Code>initialHeight: 200</Code>
+              <Code>minWidth: 180</Code>
+              <Code>maxWidth: 300</Code>
+              <Code>Width: {firstPaneSize?.width}px</Code>
+              <Code>Height: {firstPaneSize?.height}px</Code>
+            </Stack>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane
+          initialWidth="40%"
+          initialHeight={400}
+          minHeight={300}
+          maxHeight={500}
+          onResizing={setSecondPaneSize}
+        >
+          <Paper {...paperProps}>
+            <Title>Pane 2</Title>
+            <Stack gap={2}>
+              <Code>initialWidth: 40%</Code>
+              <Code>initialHeight: 400</Code>
+              <Code>minHeight: 300</Code>
+              <Code>maxHeight: 500</Code>
+              <Code>Width: {secondPaneSize?.width}px</Code>
+              <Code>Height: {secondPaneSize?.height}px</Code>
+            </Stack>
+          </Paper>
+        </Split.Pane>
+      </Split>
+      <Group>
+        <Button onClick={() => setMode((c) => (c === 'horizontal' ? 'vertical' : 'horizontal'))}>
+          Change orientation
+        </Button>
+      </Group>
+    </Stack>
+  );
+}
+```
+
+> **Note well**
+>
+> When resizing the panes, both will adjust simultaneously. This means the maximum and minimum values affect each other. For example, the minimum width of the second panel can impact the maximum width of the first panel. Choose the values carefully.
+
+### grow
+
+The `grow` property is only accessible for `Split.Pane` and enables the panel size to expand and occupy the available space. It is especially handy for establishing a dynamic layout or, as illustrated below, for crafting a layout with two centered panels.
+
+Below the `grow` property is set to `true` for the first pane and `false` for the second pane. The first pane will occupy all the available space, while the second pane will occupy only the space needed for its content.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper, Title } from '@mantine/core';
+
+function Demo() {
+  return (
+    <Split>
+      <Split.Pane grow>
+        <Paper withBorder>
+          <Title>Pane 1</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Resizer />
+
+      <Split.Pane>
+        <Paper withBorder>
+          <Title>Pane 2</Title>
+        </Paper>
+      </Split.Pane>
+    </Split>
+  );
+}
+```
+
+Below the `grow` property is set to `true` for the second pane and `false` for the first pane. The second pane will occupy all the available space, while the first pane will occupy only the space needed for its content.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper, Title } from '@mantine/core';
+
+function Demo() {
+  return (
+    <Split>
+      <Split.Pane>
+        <Paper withBorder>
+          <Title>Pane 1</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Resizer />
+
+      <Split.Pane grow>
+        <Paper withBorder>
+          <Title>Pane 2</Title>
+        </Paper>
+      </Split.Pane>
+    </Split>
+  );
+}
+```
+
+Below an interesting example of a layout with three panes. The first and third panes are set to `grow={false}` and the second pane is set to `grow={true}`. The second pane will occupy all the available space, while the first and third panes will occupy only the space needed for their content.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper, Title } from '@mantine/core';
+
+function Demo() {
+  return (
+    <Split>
+      <Split.Pane>
+        <Paper withBorder>
+          <Title>Pane 1</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Resizer />
+
+      <Split.Pane grow>
+        <Paper withBorder>
+          <Title>Pane 2</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Resizer />
+
+      <Split.Pane>
+        <Paper withBorder>
+          <Title>Pane 3</Title>
+        </Paper>
+      </Split.Pane>
+    </Split>
+  );
+}
+```
+
+Of course, the grow feature can be use also when the orientation is vertical. In the example below, the first pane is set to `grow={false}` and the second pane is set to `grow={true}`. The second pane will occupy all the available space, while the first pane will occupy only the space needed for its content.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper, Title } from '@mantine/core';
+
+function Demo() {
+  const paperProps = {
+    withBorder: true,
+    w: '100%',
+    h: '100%',
+  };
+
+  return (
+    <Split orientation="horizontal" h={500}>
+      <Split.Pane minHeight="10%">
+        <Paper {...paperProps}>
+          <Title>Pane 1</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Resizer />
+
+      <Split.Pane grow minHeight="10%">
+        <Paper {...paperProps}>
+          <Title>Pane 2</Title>
+        </Paper>
+      </Split.Pane>
+    </Split>
+  );
+}
+```
+
+> 💡 Suggestions
+>
+> Try to use the `grow` property with the `initialWidth`, `initialHeight`, `minWidth`, `maxWidth`, `minHeight`, and `maxHeight` props to create a dynamic layout.
+
+### onResizeStart, onResizing, and onResizeEnd events
+
+The `Split.Pane` provides the same events `onResizeStart`, `onResizing`, and `onResizeEnd` that are [available](https://gfazioli.github.io/mantine-split-pane/#onresizestart-onresizing-and-onresizeend-events) in the `Split.Resizer`. However, pay attention to the difference in the parameter found in `onResizing` and `onResizeEnd`. In the case of the `Split.Pane`, the parameter is an object with the properties `width` and `height` of the selected pane.
+
+> Since `v4.1.2`, `onResizing` and `onResizeEnd` also fire once after a **double-click reset** on the adjacent resizer, with the post-reset pane size. The pane's internal drag state is intentionally **not** updated by this emission, so the reset still persists across subsequent container resizes.
+
+```tsx
+export type SPLIT_PANE_SIZE = {
+  width: number;
+  height: number;
+};
+```
+
+The events released are therefore:
+
+```tsx
+export interface SplitPaneProps {
+  /** Event called when pane size starts changing */
+  onResizeStart?: () => void;
+
+  /** Event called when pane size changes */
+  onResizing?: (size: SPLIT_PANE_SIZE) => void;
+
+  /** Event called when pane size changes */
+  onResizeEnd?: (size: SPLIT_PANE_SIZE) => void;
+
+  /** Event called to reset initial size */
+  onResetInitialSize?: (
+    e: React.MouseEvent<HTMLButtonElement>
+  ) => void;
+}
+```
+
+```tsx
+import { useState } from 'react';
+import { Split, SPLIT_PANE_SIZE, SplitProps } from '@gfazioli/mantine-split-pane';
+import { Code, Paper, Stack, Title } from '@mantine/core';
+
+function Demo() {
+  const [start, setStart] = useState(false);
+  const [end, setEnd] = useState<SPLIT_PANE_SIZE>();
+  const [resizing, setResizing] = useState<SPLIT_PANE_SIZE>()
+  
+  return (
+    <Stack>
+      <Split>
+        <Split.Pane
+          onResizeStart={() => {
+            setStart(true);
+          }}
+          onResizeEnd={(size) => {
+            setStart(false);
+            setEnd(size);
+          }}
+          onResizing={setResizing}
+        >
+          <Paper withBorder w="100%" mih="100%">
+            <Title>Pane 1</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane grow>
+          <Paper withBorder w="100%" mih="100%">
+            <Title>Pane 2</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+
+      <Stack gap={2}>
+        <Code>Start: {start ? 'true' : 'false'}</Code>
+        <Code>
+          End (Pane 1): w={end?.width} h={end?.height}
+        </Code>
+        <Code>
+          Resizing (Pane 1): w={resizing?.width} h={resizing?.height}
+        </Code>
+      </Stack>
+    </Stack>
+  );
+}
+```
+
+### Imperative handle
+
+A `ref` on `Split.Pane` receives the pane's `SplitPaneHandlers`, one object for the pane's lifetime (not the DOM element): `resetInitialSize(event)` puts the pane back to its `initialWidth` / `initialHeight`, as a double-click on the resizer does; `getMinWidth`, `getMaxWidth`, `getInitialWidth` and their height twins return the pane's resolved limits; `splitPane` is the pane's DOM element; and a `collapsible` pane adds `collapse()`, `expand()`, `toggleCollapse()` and `isCollapsed()` (see [Collapsible panes](https://gfazioli.github.io/mantine-split-pane/#collapsible-panes)). Object refs and callback refs both work, with explicit resizers and with `autoResizers`.
+
+`resetInitialSize` resets this pane only, and fires `onResetInitialSize` but not `onResizing` / `onResizeEnd`, where a double-click on the resizer resets both neighbours and fires all three. Next to a `grow` pane, as in the demo, the pane lands on its initial size; between two fixed panes the neighbour keeps its size, so reach for the double-click there.
+
+> Up to `v4.1.22`, `Split` replaced this ref with one of its own, so it stayed `null` inside a `Split`.
+
+```tsx
+import { Split, type SplitPaneHandlers } from '@gfazioli/mantine-split-pane';
+import { Button, Group, Paper, Stack, Text, Title } from '@mantine/core';
+import { useRef, useState } from 'react';
+
+function Demo() {
+  const paneRef = useRef<SplitPaneHandlers>(null);
+  const [width, setWidth] = useState<number | null>(null);
+
+  return (
+    <Stack>
+      <Group>
+        <Button onClick={(event) => paneRef.current?.resetInitialSize?.(event)}>
+          Reset Pane 1
+        </Button>
+        <Button
+          variant="default"
+          onClick={() =>
+            setWidth(paneRef.current?.splitPane?.getBoundingClientRect().width ?? null)
+          }
+        >
+          Measure Pane 1
+        </Button>
+        {width !== null && <Text size="sm">Pane 1 is {Math.round(width)}px wide</Text>}
+      </Group>
+      <Split>
+        <Split.Pane ref={paneRef} initialWidth={200} minWidth={120}>
+          <Paper withBorder>
+            <Title order={4}>Pane 1</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane grow>
+          <Paper withBorder>
+            <Title order={4}>Pane 2</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+    </Stack>
+  );
+}
+```
+
+### Collapsible panes
+
+Set `collapsible` on a pane to let it fold away, as sidebars, consoles and inspectors do:
+
+- **Drag**: when a resizer moves the pane below `collapseThreshold`, the pane snaps to `collapsedSize` and the pane across the resizer takes the freed space. Drag back past the threshold and it opens again. A threshold below `minWidth` / `minHeight` makes the pane stop at its minimum first, then collapse once the pointer goes past the threshold.
+- **Keyboard**: the arrow keys collapse the pane the same way. A pane that stops at its minimum collapses on the next key that shrinks it, and a key that grows a collapsed pane opens it at its threshold. Enter on an adjacent resizer collapses the pane, or expands it back to its size before the collapse.
+- **Double-click**: with `collapseOnDoubleClick`, a double-click on an adjacent resizer collapses or expands the pane instead of resetting the panes to their initial sizes.
+- **Ref**: the pane's handle gains `collapse()`, `expand()`, `toggleCollapse()` and `isCollapsed()`.
+
+`collapseThreshold` defaults to the pane's minimum along the split axis (`minWidth` in vertical orientation, `minHeight` in horizontal), or to `collapsedSize` when the pane has none; `collapsedSize` defaults to `0`. Both take a number in pixels, a string with a CSS unit or a breakpoint map. `onCollapseChange` fires with `true` when the pane collapses and `false` when it opens again, and the pane carries `data-collapsed` while it is collapsed. A snap point that brings the pane to its collapsed size collapses it too, and a new `collapsedSize` while the pane is collapsed (a breakpoint, say) moves its neighbour by the difference. A collapsed pane stays collapsed when its `initialWidth` / `initialHeight` or the orientation change; after an orientation change, `expand()` opens it at its initial size.
+
+When both panes of a resizer are collapsible, Enter and the double-click act on the collapsed one, else on the smaller one. `collapse()` hands the space to the pane before (the pane after, for the first pane), as Mantine's `Splitter` does, and fires the same `onResizing` / `onResizeEnd` events as Enter. `expand()` takes back the size the pane had before it collapsed, as far as the neighbour's minimum allows. To start with a pane collapsed, call `collapse()` from a `useEffect` on mount: a `useLayoutEffect` runs before the resizers are linked to their panes. To restore a stored layout, store the collapsed state from `onCollapseChange` beside the sizes, as `onResizeEnd` reports the collapsed size.
+
+```tsx
+import { useState } from 'react';
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Badge, Group, Paper, Stack, Title } from '@mantine/core';
+
+function Demo() {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
+
+  return (
+    <Stack>
+      <Group gap="xs">
+        <Badge variant="light" color={sidebarCollapsed ? 'gray' : 'teal'}>
+          Sidebar {sidebarCollapsed ? 'collapsed' : 'open'}
+        </Badge>
+        <Badge variant="light" color={inspectorCollapsed ? 'gray' : 'teal'}>
+          Inspector {inspectorCollapsed ? 'collapsed' : 'open'}
+        </Badge>
+      </Group>
+
+      <Split>
+        <Split.Pane
+          initialWidth={220}
+          minWidth={160}
+          collapsible
+          onCollapseChange={setSidebarCollapsed}
+        >
+          <Paper withBorder w="100%" mih="100%" p="md">
+            <Title order={4}>Sidebar</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane grow>
+          <Paper withBorder w="100%" mih="100%" p="md">
+            <Title order={4}>Editor</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane
+          initialWidth={200}
+          minWidth={140}
+          collapsible
+          collapseOnDoubleClick
+          onCollapseChange={setInspectorCollapsed}
+        >
+          <Paper withBorder w="100%" mih="100%" p="md">
+            <Title order={4}>Inspector</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+    </Stack>
+  );
+}
+```
+
+#### A rail that stays visible
+
+A `collapsedSize` above zero keeps part of the pane on screen: here the sidebar folds into a 56 pixel rail of icons. The button drives it through the pane's ref, and `onCollapseChange` switches the content between links and icons.
+
+```tsx
+import { useRef, useState } from 'react';
+import { Split, type SplitPaneHandlers } from '@gfazioli/mantine-split-pane';
+import { ActionIcon, Button, NavLink, Paper, Stack, Title, Tooltip } from '@mantine/core';
+import {
+  IconFolder,
+  IconGitBranch,
+  IconLayoutSidebarLeftCollapse,
+  IconLayoutSidebarLeftExpand,
+  IconSearch,
+  IconSettings,
+} from '@tabler/icons-react';
+
+const items = [
+  { icon: IconFolder, label: 'Explorer' },
+  { icon: IconSearch, label: 'Search' },
+  { icon: IconGitBranch, label: 'Source control' },
+  { icon: IconSettings, label: 'Settings' },
+];
+
+function Demo() {
+  const sidebarRef = useRef<SplitPaneHandlers>(null);
+  const [collapsed, setCollapsed] = useState(false);
+  const ToggleIcon = collapsed ? IconLayoutSidebarLeftExpand : IconLayoutSidebarLeftCollapse;
+
+  return (
+    <Stack align="flex-start">
+      <Button
+        variant="default"
+        leftSection={<ToggleIcon size={16} />}
+        onClick={() => sidebarRef.current?.toggleCollapse?.()}
+      >
+        {collapsed ? 'Expand' : 'Collapse'} sidebar
+      </Button>
+
+      <Split w="100%">
+        <Split.Pane
+          ref={sidebarRef}
+          initialWidth={220}
+          minWidth={180}
+          collapsible
+          collapseThreshold={120}
+          collapsedSize={56}
+          onCollapseChange={setCollapsed}
+        >
+          <Paper withBorder w="100%" mih="100%" p={8}>
+            <Stack gap={4} align={collapsed ? 'center' : 'stretch'}>
+              {items.map(({ icon: Icon, label }) =>
+                collapsed ? (
+                  <Tooltip key={label} label={label} position="right">
+                    <ActionIcon variant="subtle" color="gray" size="lg" aria-label={label}>
+                      <Icon size={18} />
+                    </ActionIcon>
+                  </Tooltip>
+                ) : (
+                  <NavLink
+                    key={label}
+                    component="button"
+                    label={label}
+                    leftSection={<Icon size={18} />}
+                  />
+                )
+              )}
+            </Stack>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane grow>
+          <Paper withBorder w="100%" mih="100%" p="md">
+            <Title order={4}>Editor</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+    </Stack>
+  );
+}
+```
+
+> **Note well**
+>
+> A collapsed pane keeps its content mounted, and focusable. When it collapses to `0`, keep keyboard users out of the hidden content: render it only while the pane is open, or set `inert` on it, from `onCollapseChange`.
+
+## Multiple Panes
+
+You can add as many panes as you want, and you can also set the `minWidth` and `maxWidth` props for each pane along with other props.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Code, Paper, Title } from '@mantine/core';
+
+function Demo() {
+  return (
+    <Split
+      variant="gradient"
+      gradient={{ from: 'white', to: 'lime', deg: 0 }}
+      hoverGradient={{ from: 'white', to: 'lime', deg: 180 }}
+    >
+      <Split.Pane>
+        <Paper withBorder>
+          <Title>Pane 1</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Resizer />
+
+      <Split.Pane>
+        <Paper withBorder>
+          <Title>Pane 2</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Resizer variant="outline" />
+
+      <Split.Pane initialWidth={280} maxWidth={300}>
+        <Paper withBorder>
+          <Title>Pane 3</Title>
+          <Code>{`initialWidth={280} maxWidth={300}`}</Code>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Resizer variant="filled" color="red" />
+
+      <Split.Pane>
+        <Paper withBorder>
+          <Title>Pane 4</Title>
+        </Paper>
+      </Split.Pane>
+    </Split>
+  );
+}
+```
+
+### Space redistribution
+
+With three panes or more, a resizer normally moves only the two panes around it: once its neighbour reaches the minimum size, the drag stops. Set `redistribute` on `Split` to borrow the space from the panes past that neighbour.
+
+- `none` (default): only the two panes around the resizer change size
+- `nearest`: once the neighbour has nothing left to give, the space comes from the next pane, then from the one after it
+- `equal`: every pane the resizer moves towards gives an equal share, each down to its minimum
+
+Drag the first resizer to the right, past the minimum of **Pane 2**. Until you let go, dragging back gives every pane its space again.
+
+```tsx
+import { Split, type SplitRedistribute } from '@gfazioli/mantine-split-pane';
+import { Paper, SegmentedControl, Stack, Text, Title } from '@mantine/core';
+import { useState } from 'react';
+
+function Demo() {
+  const [redistribute, setRedistribute] = useState<SplitRedistribute>('nearest');
+
+  return (
+    <Stack>
+      <SegmentedControl
+        aria-label="Redistribution strategy"
+        value={redistribute as string}
+        onChange={(value) => setRedistribute(value as SplitRedistribute)}
+        data={['none', 'nearest', 'equal']}
+      />
+
+      <Split redistribute={redistribute}>
+        <Split.Pane initialWidth="34%" minWidth={90}>
+          <Paper withBorder p="md">
+            <Title order={4}>Pane 1</Title>
+            <Text size="sm" c="dimmed">
+              min 90
+            </Text>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane initialWidth="33%" minWidth={90}>
+          <Paper withBorder p="md">
+            <Title order={4}>Pane 2</Title>
+            <Text size="sm" c="dimmed">
+              min 90
+            </Text>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane grow initialWidth="33%" minWidth={90}>
+          <Paper withBorder p="md">
+            <Title order={4}>Pane 3</Title>
+            <Text size="sm" c="dimmed">
+              min 90
+            </Text>
+          </Paper>
+        </Split.Pane>
+      </Split>
+    </Stack>
+  );
+}
+```
+
+Dragging, the Arrow keys, Home and End all follow the strategy. [Snap points](https://gfazioli.github.io/mantine-split-pane/#snap-points) still apply, and a [collapsible](https://gfazioli.github.io/mantine-split-pane/#collapsible-panes) neighbour collapses once the drag goes past its threshold, even if other panes have already given space. A double-click resets every pane, not only the two around the resizer. A pane past the neighbour calls its own `onResizeStart`, `onResizing` and `onResizeEnd` when the drag reaches it.
+
+Pass a function to decide yourself. It receives the sizes in pixels at the start of the drag, the limits of each pane, the resizer and how far it has moved since, and returns the new size of every pane, which should add up to the same total. Snap points and collapse thresholds are then up to you.
+
+```tsx
+import { Split, type SplitRedistributeFn } from '@gfazioli/mantine-split-pane';
+
+// The last pane pays for every resize, within the limits of both panes
+const fromTheLastPane: SplitRedistributeFn = ({ sizes, panes, resizerIndex, delta }) => {
+  const last = sizes.length - 1;
+  const least = Math.max(
+    panes[resizerIndex].min - sizes[resizerIndex],
+    sizes[last] - panes[last].max
+  );
+  const most = Math.min(
+    panes[resizerIndex].max - sizes[resizerIndex],
+    sizes[last] - panes[last].min
+  );
+  const change = Math.max(least, Math.min(most, delta));
+
+  return sizes.map((size, index) => {
+    if (index === resizerIndex) return size + change;
+    return index === last ? size - change : size;
+  });
+};
+
+function Demo() {
+  return <Split redistribute={fromTheLastPane}>{/* ... */}</Split>;
+}
+```
+
+## Controlled sizes
+
+`Split` keeps its own sizes unless you pass `sizes`, one per pane in order: numbers in pixels or strings with a CSS unit (`px`, `%`, `rem`, `em`). A percentage is a share of the space that the resizers and the collapsed panes leave, so shares that add up to 100 fill the split exactly. They stand in for `initialWidth` / `initialHeight`, and stay within each pane's min and max. Presets, undo, a layout in the URL or in a store all come down to one state.
+
+`onSizesChange` receives the size of every pane in pixels **once, when a change ends**: a drag, a key, a double-click, a collapse or an expansion. It works without `sizes` too, and it stays quiet when only the container resizes.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Button, Group, Paper, Stack, Text, Title } from '@mantine/core';
+import { useState } from 'react';
+
+type Sizes = Array<number | string>;
+
+function Demo() {
+  const [history, setHistory] = useState<Sizes[]>([['25%', '50%', '25%']]);
+  const sizes = history[history.length - 1];
+  const push = (next: Sizes) => setHistory((current) => [...current, next]);
+
+  return (
+    <Stack>
+      <Group>
+        <Button variant="default" onClick={() => push(['25%', '50%', '25%'])}>
+          Editor
+        </Button>
+        <Button variant="default" onClick={() => push([120, '20%', '60%'])}>
+          Preview
+        </Button>
+        <Button
+          onClick={() => setHistory((current) => current.slice(0, -1))}
+          disabled={history.length === 1}
+        >
+          Undo
+        </Button>
+      </Group>
+
+      <Split sizes={sizes} onSizesChange={push}>
+        <Split.Pane minWidth={80}>
+          <Paper withBorder p="md">
+            <Title order={4}>Files</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane minWidth={80}>
+          <Paper withBorder p="md">
+            <Title order={4}>Code</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane grow minWidth={80}>
+          <Paper withBorder p="md">
+            <Title order={4}>Preview</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+
+      <Text size="sm" c="dimmed">
+        {sizes.map((size) => (typeof size === 'number' ? `${Math.round(size)}px` : size)).join(' / ')}
+      </Text>
+    </Stack>
+  );
+}
+```
+
+As in a controlled input, the state decides: if `sizes` stays as it was after `onSizesChange`, the panes go back to it. A double-click still resets to `initialWidth` / `initialHeight`, or to the first `sizes` for a pane without them, and a size at or below `collapsedSize` collapses a [collapsible](https://gfazioli.github.io/mantine-split-pane/#collapsible-panes) pane. A `grow` pane takes the space the others leave, whatever its entry says.
+
+A pane that follows the container, because you gave it a percentage or because it was dragged, goes on following it when you hand back the pixels `onSizesChange` reported: at once, later or from an undo. Pixels of your own stay as they are. To store a layout across visits, or for a window of another size, save shares instead of pixels. A pane collapsed to a rail keeps its pixels, or a wider window would open it, and the others share the rest:
+
+```tsx
+const RAIL = 48; // the `collapsedSize` of your panes, 0 by default
+
+const total = sizes.reduce((sum, size) => sum + (size > RAIL ? size : 0), 0);
+const shares = sizes.map((size) => (size > RAIL ? `${(100 * size) / total}%` : size));
+```
+
+During a drag `Split` writes the sizes straight to the panes, with no React render. To follow the pointer, use `onSizesChanging`, called at every move:
+
+```tsx
+<Split sizes={sizes} onSizesChange={setSizes} onSizesChanging={updateRuler}>
+  {/* ... */}
+</Split>
+```
+
+### splitRef
+
+`splitRef` receives the handlers of the whole split, controlled or not. A `ref` on a pane still gives [the pane's own](https://gfazioli.github.io/mantine-split-pane/#imperative-handle).
+
+```tsx
+import { Split, type SplitHandlers } from '@gfazioli/mantine-split-pane';
+import { useRef } from 'react';
+
+function Demo() {
+  const splitRef = useRef<SplitHandlers>(null);
+
+  return (
+    <>
+      <button onClick={() => splitRef.current?.setSizes([200, '50%'])}>Wide editor</button>
+      <button onClick={() => splitRef.current?.resetAll()}>Reset</button>
+      <Split splitRef={splitRef}>{/* ... */}</Split>
+    </>
+  );
+}
+```
+
+- `getSizes()`: the size of every pane in pixels
+- `setSizes(sizes)`: new sizes, in the units `sizes` takes; a pane whose entry is `undefined` keeps its own. To restore a layout when the page opens, call it from `useEffect`
+- `resetAll()`: every pane back to its initial size
+- `collapse(index)`, `expand(index)`, `toggleCollapse(index)`: for the [collapsible](https://gfazioli.github.io/mantine-split-pane/#collapsible-panes) pane at that index
+
+## Reset with Double Click
+
+You can reset the size of the panes by double-clicking on the separator. The two adjacent panes snap back to their `initialWidth` / `initialHeight` values, and the pane's internal "has been dragged" tracking is cleared so the reset persists across subsequent container resizes. With a [`redistribute`](https://gfazioli.github.io/mantine-split-pane/#space-redistribution) strategy the resizer may have moved any of the panes, so all of them go back.
+
+Starting from `v4.1.2`, the double-click reset also fires the `onResizing` and `onResizeEnd` callbacks — both on the `Split.Resizer` (with `{ beforePane, afterPane }` sizes) and on each adjacent `Split.Pane` (with its own `{ width, height }`) — so consumers tracking pane dimensions can react to the reset without subscribing to `onDoubleClick` separately.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper, Stack, Text, Title } from '@mantine/core';
+
+function Demo() {
+  return (
+    <Stack>
+      <Text>Resize the panes, then double-click the resizer to reset their size.</Text>
+      <Split>
+        <Split.Pane initialWidth="50%">
+          <Paper withBorder>
+            <Title>Pane 1</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane initialWidth="50%">
+          <Paper withBorder>
+            <Title>Pane 2</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+    </Stack>
+  );
+}
+```
+
+## Custom Double Click
+
+You can also manage double click to swap two different dimensions in rotation. In the example below, double click changes the dimension by alternating the values of the `initialWidth` property.
+
+```tsx
+import { useState } from 'react';
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper, Stack, Text, Title } from '@mantine/core';
+
+function Demo() {
+  const [initialWidth, setInitialWidth] = useState(400);
+
+  const handleDoubleClick = () => {
+    setInitialWidth(initialWidth === 400 ? 100 : 400);
+  };
+
+  return (
+    <Stack>
+      <Text>Double-click on the resizer to swap the initial width of the panes.</Text>
+      <Split>
+        <Split.Pane initialWidth={initialWidth}>
+          <Paper withBorder>
+            <Title>Pane 1</Title>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer onDoubleClick={handleDoubleClick} />
+
+        <Split.Pane grow>
+          <Paper withBorder>
+            <Title>Pane 2</Title>
+          </Paper>
+        </Split.Pane>
+      </Split>
+    </Stack>
+  );
+}
+```
+
+> **Note well**
+>
+> The `onResetInitialSize` event is triggered when the user double clicks on the resizer to reset the initial size of the pane. You can use this event to manage the double click event in the `Split.Pane` component. The code below shows how to use the `onResetInitialSize` event to manage the double click event in the `Split.Pane` component.
+>
+> ```tsx
+> <Stack>
+>   <Text>
+>     Double-click on the resizer to swap the initial width of the
+>     panes.
+>   </Text>
+>   <Split>
+>     <Split.Pane
+>       initialWidth={initialWidth}
+>       onResetInitialSize={handleDoubleClick}
+>     >
+>       <Paper withBorder>
+>         <Title>Pane 1</Title>
+>       </Paper>
+>     </Split.Pane>
+>
+>     <Split.Resizer />
+>
+>     <Split.Pane grow>
+>       <Paper withBorder>
+>         <Title>Pane 2</Title>
+>       </Paper>
+>     </Split.Pane>
+>   </Split>
+> </Stack>
+> ```
+>
+> Alternatively, which is the same:
+>
+> ```tsx
+> <Stack>
+>   <Text>
+>     Double-click on the resizer to swap the initial width of the
+>     panes.
+>   </Text>
+>   <Split>
+>     <Split.Pane initialWidth={initialWidth}>
+>       <Paper withBorder>
+>         <Title>Pane 1</Title>
+>       </Paper>
+>     </Split.Pane>
+>
+>     <Split.Resizer />
+>
+>     <Split.Pane grow onResetInitialSize={handleDoubleClick}>
+>       <Paper withBorder>
+>         <Title>Pane 2</Title>
+>       </Paper>
+>     </Split.Pane>
+>   </Split>
+> </Stack>
+> ```
+
+## Nested Split
+
+Naturally, you can nest `Split` components to create more intricate layouts.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper, Title } from '@mantine/core';
+
+function Demo() {
+  const paperProps = { withBorder: true, w: '100%', h: '100%'};
+
+  return (
+    <Split>
+      <Split.Pane initialWidth={300}>
+        <Paper {...paperProps}>
+          <Title>Pane 1</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Resizer />
+
+      <Split.Pane grow>
+        <Split orientation="horizontal">
+          <Split.Pane>
+            <Paper {...paperProps}>
+              <Title>Pane 2</Title>
+            </Paper>
+          </Split.Pane>
+
+          <Split.Resizer color="violet" />
+
+          <Split.Pane initialHeight={200}>
+            <Paper {...paperProps}>
+              <Title>Pane 3</Title>
+            </Paper>
+          </Split.Pane>
+        </Split>
+      </Split.Pane>
+    </Split>
+  );
+}
+```
+
+## Nested Split with different props
+
+Now you can appreciate the flexibility of the `Split` component, which allows you to create complex layouts with different props for each `Split` component.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper, Title } from '@mantine/core';
+
+function Demo() {
+  const paperProps = { withBorder: true, w: '100%', h: '100%' };
+
+  return (
+    <Split>
+      <Split.Pane initialWidth={300}>
+        <Paper {...paperProps}>
+          <Title>Pane 1</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Resizer />
+
+      <Split.Pane grow>
+        <Split orientation="horizontal">
+          <Split.Pane initialHeight={200}>
+            <Paper {...paperProps}>
+              <Title>Pane 2</Title>
+            </Paper>
+          </Split.Pane>
+
+          <Split.Resizer radius={256} spacing={16} color="red.3" hoverColor="blue.7" size="xl" />
+
+          <Split.Pane initialHeight={300}>
+            <Paper {...paperProps}>
+              <Title>Pane 3</Title>
+            </Paper>
+          </Split.Pane>
+        </Split>
+      </Split.Pane>
+    </Split>
+  );
+}
+```
+
+> **Note well**
+>
+> Remember that you can set the resizer props both on the `Split` component and the `Split.Resizer` component. The `Split.Resizer` component will inherit the props from the `Split` component, but you can override them by setting them on the `Split.Resizer` component.
+>
+> For example, in the code below, the `Split.Resizer` component will inherit the `spacing` and `radius` prop from the `Split` component.
+>
+> ```tsx
+> <Split orientation="horizontal" radius={256} spacing={16}>
+>   <Split.Pane initialHeight={200}>
+>     <Paper {...paperProps}>
+>       <Title>Pane 2</Title>
+>     </Paper>
+>   </Split.Pane>
+>
+>   <Split.Resizer color="red.3" hoverColor="blue.7" size="xl" />
+>
+>   <Split.Pane initialHeight={300}>
+>     <Paper {...paperProps}>
+>       <Title>Pane 3</Title>
+>     </Paper>
+>   </Split.Pane>
+> </Split>
+> ```
+>
+> The same with:
+>
+> ```tsx
+> <Split orientation="horizontal">
+>   <Split.Pane initialHeight={200}>
+>     <Paper {...paperProps}>
+>       <Title>Pane 2</Title>
+>     </Paper>
+>   </Split.Pane>
+>
+>   <Split.Resizer
+>     color="red.3"
+>     hoverColor="blue.7"
+>     size="xl"
+>     radius={256}
+>     spacing={16}
+>   />
+>
+>   <Split.Pane initialHeight={300}>
+>     <Paper {...paperProps}>
+>       <Title>Pane 3</Title>
+>     </Paper>
+>   </Split.Pane>
+> </Split>
+> ```
+
+## Store the layout
+
+You can store the layout of the panes and restore it later using the browser `localStorage` or any other storage system.
+Try to change the layout and refresh the page to see the layout restored.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper, Title } from '@mantine/core';
+import { useLocalStorage } from '@mantine/hooks';
+
+function Demo() {
+  const [width, setWidth] = useLocalStorage({
+    key: 'split-width',
+    defaultValue: '200',
+    getInitialValueInEffect: true,
+  });
+
+  return (
+    <Split>
+      <Split.Pane initialWidth={+width} onResizeEnd={({ width }) => setWidth(width.toString())}>
+        <Paper withBorder>
+          <Title>Pane 1</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Resizer />
+
+      <Split.Pane grow>
+        <Paper withBorder>
+          <Title>Pane 2</Title>
+        </Paper>
+      </Split.Pane>
+    </Split>
+  );
+}
+```
+
+As [previously explained](https://gfazioli.github.io/mantine-split-pane/#onresizestart-onresizing-and-onresizeend-events), you can choose to use events from either the `Split.Pane` or the `Split.Resizer`. Here, the code uses events from the `Split.Pane`, but you can easily use events from the `Split.Resizer` and decide to store a specific pane or both panels.
+
+To store the whole layout at once, keep it in [controlled sizes](https://gfazioli.github.io/mantine-split-pane/#controlled-sizes): `onSizesChange` hands you every pane, after a drag and after a key press alike.
+
+## Split.Dynamic
+
+Starting from version 2.7, the `Split.Dynamic` helper function provides a declarative way to create dynamic layouts using a configuration array. This is particularly useful when you need to manage panes programmatically, show/hide panes conditionally, or build complex layouts with dynamic content.
+
+### Basic Usage
+
+The `Split.Dynamic` function accepts a `PaneConfig` array that defines each pane's properties and content. Use it inside `Split` children as a function call (not as a JSX component):
+
+```tsx
+<Split>{Split.Dynamic({ panes })}</Split>
+```
+
+This approach is cleaner than manually managing conditional rendering with keys.
+
+```tsx
+import { Split, PaneConfig } from '@gfazioli/mantine-split-pane';
+import { Paper } from '@mantine/core';
+
+function Demo() {
+  const panes: PaneConfig[] = [
+    {
+      id: 'sidebar',
+      initialWidth: 200,
+      minWidth: 150,
+      content: (
+        <Paper withBorder w="100%" h="100%">
+          <h1>Sidebar</h1>
+          <p>Navigation menu</p>
+        </Paper>
+      ),
+    },
+    {
+      id: 'main',
+      grow: true,
+      content: (
+        <Paper withBorder w="100%" h="100%">
+          <h1>Main Content</h1>
+          <p>This pane grows to fill available space</p>
+        </Paper>
+      ),
+    },
+    {
+      id: 'info',
+      initialWidth: 250,
+      content: (
+        <Paper withBorder w="100%" h="100%">
+          <h1>Info Panel</h1>
+          <p>Additional information</p>
+        </Paper>
+      ),
+    },
+  ];
+
+  return (
+    <Split w="100%" h={400}>
+      {Split.Dynamic({ panes })}
+    </Split>
+  );
+}
+```
+
+### Conditional Rendering
+
+Use the `filter` prop to conditionally show or hide panes. This is perfect for collapsible sidebars, panels that appear based on user actions, or responsive layouts.
+
+```tsx
+import { useState } from 'react';
+import { Split, PaneConfig } from '@gfazioli/mantine-split-pane';
+import { Button, Group, Paper } from '@mantine/core';
+
+function Demo() {
+  const [showSidebar, setShowSidebar] = useState(true);
+  const [showInfo, setShowInfo] = useState(true);
+
+  const panes: PaneConfig[] = [
+    {
+      id: 'sidebar',
+      initialWidth: 200,
+      content: (
+        <Paper withBorder w="100%" h="100%">
+          <h1>Sidebar</h1>
+          <p>Collapsible sidebar</p>
+        </Paper>
+      ),
+    },
+    {
+      id: 'main',
+      grow: true,
+      content: (
+        <Paper withBorder w="100%" h="100%">
+          <h1>Main Content</h1>
+          <p>This pane is always visible</p>
+        </Paper>
+      ),
+    },
+    {
+      id: 'info',
+      initialWidth: 250,
+      content: (
+        <Paper withBorder w="100%" h="100%">
+          <h1>Info Panel</h1>
+          <p>Collapsible info panel</p>
+        </Paper>
+      ),
+    },
+  ];
+
+  const filter = (pane: PaneConfig) => {
+    if (pane.id === 'sidebar') return showSidebar;
+    if (pane.id === 'info') return showInfo;
+    return true;
+  };
+
+  return (
+    <>
+      <Split w="100%" h={400}>
+        {Split.Dynamic({ panes, filter })}
+      </Split>
+      <Group mt="md" justify="center">
+        <Button onClick={() => setShowSidebar((s) => !s)}>
+          {showSidebar ? 'Hide' : 'Show'} Sidebar
+        </Button>
+        <Button onClick={() => setShowInfo((s) => !s)}>
+          {showInfo ? 'Hide' : 'Show'} Info
+        </Button>
+      </Group>
+    </>
+  );
+}
+```
+
+### Advanced Dynamic Layouts
+
+You can combine `Split.Dynamic` with state management to create fully dynamic layouts. In this example, panes can be added or removed dynamically, and each pane can have custom resizer props.
+
+```tsx
+import { useState } from 'react';
+import { Split, PaneConfig } from '@gfazioli/mantine-split-pane';
+import { Button, Code, Group, Paper, Title } from '@mantine/core';
+
+function Demo() {
+  const [paneCount, setPaneCount] = useState(3);
+
+  const panes: PaneConfig[] = Array.from({ length: 5 }, (_, i) => ({
+    id: `pane-${i + 1}`,
+    initialWidth: i === 2 ? undefined : 150,
+    grow: i === 2,
+    content: (
+      <Paper withBorder w="100%" h="100%">
+        <Title order={3}>Pane {i + 1}</Title>
+        <p>{i === 2 ? 'Growing pane' : 'Fixed width'}</p>
+      </Paper>
+    ),
+    resizerProps: i % 2 === 0 ? { variant: 'dotted' } : undefined,
+  }));
+
+  return (
+    <>
+      <Split w="100%" h={400}>
+        {Split.Dynamic({
+          panes,
+          filter: (pane) => parseInt(pane.id.split('-')[1], 10) <= paneCount,
+        })}
+      </Split>
+      <Group mt="md" justify="center">
+        <Button
+          onClick={() => setPaneCount((c) => Math.max(2, c - 1))}
+          disabled={paneCount <= 2}
+        >
+          Remove Pane
+        </Button>
+        <Code>Active Panes: {paneCount}</Code>
+        <Button
+          onClick={() => setPaneCount((c) => Math.min(5, c + 1))}
+          disabled={paneCount >= 5}
+        >
+          Add Pane
+        </Button>
+      </Group>
+    </>
+  );
+}
+```
+
+> **Note well**
+>
+> The `PaneConfig` interface supports all props from `Split.Pane` (such as `initialWidth`, `grow`, `minWidth`, `maxWidth`, etc.) plus an optional `resizerProps` field to customize the resizer that appears after each pane. Each pane must have a unique `id` prop.
+>
+> ```tsx
+> interface PaneConfig {
+>   id: string;
+>   content: React.ReactNode;
+>   // All Split.Pane props
+>   initialWidth?: number | string;
+>   grow?: boolean;
+>   minWidth?: number | string;
+>   // ... other Split.Pane props
+>   // Optional custom resizer props
+>   resizerProps?: Omit<SplitResizerProps, 'beforeRef' | 'afterRef'>;
+> }
+> ```
+
+## useSplit hook
+
+`useSplit` is the engine of `Split` without its markup, for a layout whose elements and look are all yours. It gives you the props for the container, the panes and the resizers; dragging, the keyboard, snap points, collapsible panes, redistribution, right-to-left layouts and the separator semantics come with them.
+
+```tsx
+import { useSplit } from '@gfazioli/mantine-split-pane';
+import { Box, Button, Flex, Group, Paper, Text } from '@mantine/core';
+import { Fragment } from 'react';
+
+const panes = [
+  { label: 'Files', initialSize: 160, min: 120, collapsible: true },
+  { label: 'Code', initialSize: '45%', min: 120 },
+  { label: 'Preview', grow: true, min: 120 },
+];
+
+function Demo() {
+  const split = useSplit({ panes, redistribute: 'nearest', snapPoints: ['50%'] });
+
+  return (
+    <Paper withBorder radius="md" style={{ overflow: 'hidden' }}>
+      <Flex ref={split.ref} h={220}>
+        {panes.map((pane, index) => (
+          <Fragment key={pane.label}>
+            <Box {...split.getPaneProps({ index })}>
+              <Text p="md" fw={500}>
+                {pane.label}
+              </Text>
+            </Box>
+
+            {index < panes.length - 1 && (
+              <Flex
+                {...split.getResizerProps({ index })}
+                className="mantine-focus-auto"
+                w={12}
+                justify="center"
+                align="center"
+                bg="var(--mantine-color-default-hover)"
+              >
+                <Box w={2} h={24} bg="var(--mantine-color-dimmed)" />
+              </Flex>
+            )}
+          </Fragment>
+        ))}
+      </Flex>
+
+      <Group p="xs" gap="xs" bg="var(--mantine-color-default-hover)">
+        <Button size="compact-xs" variant="default" onClick={() => split.toggleCollapse(0)}>
+          {split.collapsed[0] ? 'Show files' : 'Hide files'}
+        </Button>
+        <Button size="compact-xs" variant="default" onClick={split.reset}>
+          Reset
+        </Button>
+        <Text size="xs" c="dimmed" ml="auto">
+          {split.sizes.map((size) => `${Math.round(size)}px`).join(' / ')}
+        </Text>
+      </Group>
+    </Paper>
+  );
+}
+```
+
+The container is a flex container of yours, with the panes as its direct children: a row for `orientation="vertical"` (the default), a column for `"horizontal"`. Give each resizer a size and a look; `data-snapping` and `data-disabled` on the resizers and `data-collapsed` on the panes are there for your styles. Spread the getters before your own props, and merge `style` if you add one.
+
+`sizes` is measured and follows when a change ends, so a drag does not render your component either. For each move, use `onSizesChanging` or `getSizes()`.
+
+```tsx
+const {
+  ref, // for the container
+  getPaneProps, // ({ index }) => props for the pane
+  getResizerProps, // ({ index }) => props for the resizer after that pane
+  sizes, // number[], in pixels
+  collapsed, // boolean[]
+  getSizes, setSizes, reset, collapse, expand, toggleCollapse,
+} = useSplit({
+  panes: [
+    {
+      id: 'files', // keeps the pane's size when panes come, go or change place
+      initialSize: 200, // like min and max: a number in pixels, or px, %, rem, em
+      min: 120,
+      max: '50%',
+      grow: false,
+      collapsible: true, // with collapseThreshold, collapsedSize, collapseOnDoubleClick
+    },
+    { id: 'code', grow: true },
+  ],
+  orientation: 'vertical',
+  redistribute: 'none',
+
+  // Controlled sizes, as in Split
+  sizes: undefined,
+  onSizesChange: (sizes) => {},
+  onSizesChanging: (sizes) => {},
+
+  // Every resizer, and then single ones by index
+  step: 8,
+  shiftStep: 64,
+  snapPoints: ['50%'],
+  snapTolerance: 10,
+  snapFrom: 'before',
+  disabled: false,
+  resizers: [{ step: 16 }],
+
+  onResizeStart: (resizerIndex) => {},
+  onResizing: (resizerIndex, sizes) => {},
+  onResizeEnd: (resizerIndex, sizes) => {},
+  onCollapseChange: (paneIndex, collapsed) => {},
+  onSnap: (resizerIndex, point) => {},
+});
+```
+
+The options take plain values, not breakpoint maps: resolve those with Mantine's `useMatches`.
+
+## Right-to-left layouts
+
+`Split` follows the reading direction: in a right-to-left layout the first pane is on the right, dragging and the ◀︎ ▶︎ keys move the resizer the way they point, and `snapFrom="before"` still means the first of the two panes in reading order.
+
+There is nothing to set. The direction is the one the browser computes for the split, so it works with Mantine's [DirectionProvider](https://mantine.dev/styles/rtl/), which sets `dir` on the document, and with a `dir` attribute on any element around it.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Box, Paper, Text, Title } from '@mantine/core';
+
+function Demo() {
+  return (
+    <Box dir="rtl">
+      <Split>
+        <Split.Pane initialWidth="35%" minWidth={120}>
+          <Paper withBorder p="md">
+            <Title order={4}>الملفات</Title>
+            <Text size="sm" c="dimmed">
+              اللوحة الأولى
+            </Text>
+          </Paper>
+        </Split.Pane>
+
+        <Split.Resizer />
+
+        <Split.Pane grow minWidth={120}>
+          <Paper withBorder p="md">
+            <Title order={4}>المحرر</Title>
+            <Text size="sm" c="dimmed">
+              اللوحة الثانية
+            </Text>
+          </Paper>
+        </Split.Pane>
+      </Split>
+    </Box>
+  );
+}
+```
+
+## Accessibility
+
+Each resizer is a [window splitter](https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/): a focusable `separator` that announces its orientation, the pane before it (`aria-controls`) and that pane's share of the split, with the lowest and the highest it can reach (`aria-valuenow`, `aria-valuemin`, `aria-valuemax`, in percent). Name it with `aria-label` when "Resize" is not enough, as in `<Split.Resizer aria-label="Resize the sidebar" />`.
+
+Use the Tab key to reach a resizer, then:
+
+- ◀︎ ▶︎ for panes side by side, or ▲ ▼ for stacked ones, move it by `step`, `8` pixels by default
+- Shift with an arrow moves it by `shiftStep`, `64` pixels by default
+- Home and End take the pane before it to the smallest and the largest size it can reach, counting the limits of its neighbours
+- Enter collapses a [collapsible pane](https://gfazioli.github.io/mantine-split-pane/#collapsible-panes) next to it, or expands it back
+- Esc leaves it
+
+A [disabled resizer](https://gfazioli.github.io/mantine-split-pane/#disabled-resizer) is out of the tab order.
+
+```tsx
+import { Split } from '@gfazioli/mantine-split-pane';
+import { Paper, Title } from '@mantine/core';
+
+function Demo() {
+  const paperProps = { withBorder: true, w: '100%', mih: '100%' };
+
+  return (
+    <Split step={8} shiftStep={64}>
+      <Split.Pane>
+        <Paper {...paperProps}>
+          <Title>Pane 1</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Resizer />
+
+      <Split.Pane>
+        <Paper {...paperProps}>
+          <Title>Pane 2</Title>
+        </Paper>
+      </Split.Pane>
+
+      <Split.Resizer />
+
+      <Split.Pane grow>
+        <Split orientation="horizontal">
+          <Split.Pane>
+            <Paper {...paperProps}>
+              <Title>Pane 1</Title>
+            </Paper>
+          </Split.Pane>
+
+          <Split.Resizer step={1} color="violet" />
+
+          <Split.Pane>
+            <Paper {...paperProps}>
+              <Title>Pane 2</Title>
+            </Paper>
+          </Split.Pane>
+        </Split>
+      </Split.Pane>
+    </Split>
+  );
+}
+```
+
+> **Note well**
+>
+> The `step` and `shiftStep` props are accessible both for the `Split` and `Split.Resizer` components. Obviously, the `step` and `shiftStep` props of the `Split.Resizer` component will override the `step` and `shiftStep` props of the `Split` component.
+>
+> ```tsx
+> <Split step={16} shiftStep={128}>
+>   <Split.Pane>
+>     <h1>Pane 1</h1>
+>   </Split.Pane>
+>
+>   <Split.Resizer step={32} shiftStep={256} />
+>
+>   <Split.Pane>
+>     <h1>Pane 2</h1>
+>   </Split.Pane>
+>
+>   <Split.Resizer />
+>
+>   <Split.Pane>
+>     <h1>Pane 3</h1>
+>   </Split.Pane>
+> </Split>
+> ```
+>
+> In the above example, the resizer between the **Pane 1** and **Pane 2** will resize the panes by `32` pixel, and the resizer between the **Pane 2** and **Pane 3** will resize the panes by `16` pixel. The `SHIFT` key will resize the panes by `256` pixel between the **Pane 1** and **Pane 2** and by `128` pixel between the **Pane 2** and **Pane 3**.
+
+## Props
+
+### Split props
+
+| Prop | Type | Default | Description |
+| --- | --- | --- | --- |
+| `autoResizers` | `boolean` | `false` | When `true`, `Split.Resizer` components are automatically inserted between consecutive `Split.Pane` children, removing the need to add them manually. Auto-inserted resizers inherit all resizer props from the parent `Split`. |
+| `children` | `React.ReactNode` | required | Split children — typically `Split.Pane` and `Split.Resizer` elements |
+| `color` | `MantineColor` | - | Key of `theme.colors` or any valid CSS color value, by default value depends on color scheme |
+| `cursorHorizontal` | `Cursor` | `'row-resize'` | The CSS cursor property for horizontal orientation |
+| `cursorVertical` | `Cursor` | `'col-resize'` | The CSS cursor property for vertical orientation |
+| `disabled` | `boolean` | `false` | Locks the resizer: no dragging, keyboard resizing, double-click reset, snap or collapse, and none of the resize events. It leaves the tab order and carries `aria-disabled` and `data-disabled`. A pane's own `collapse()` / `expand()` still work. `false` by default |
+| `gradient` | `MantineGradient` | - | Gradient configuration used when `variant="gradient"`, default value is `theme.defaultGradient` |
+| `hoverColor` | `MantineColor` | - | Highlight color on hover |
+| `hoverGradient` | `MantineGradient` | - | Gradient configuration used when `variant="gradient"` and `hover` is set, default value is `theme.defaultGradient` |
+| `inline` | `boolean` | `false` | Render the split container as `inline-flex` instead of `flex` |
+| `knobAlwaysOn` | `boolean` | `true` | Always display knob |
+| `knobColor` | `MantineColor` | `'white'` | Knob color |
+| `knobHoverColor` | `MantineColor` | `'white'` | Knob hover color |
+| `knobOpacity` | `string \| number` | `0.5` | Knob opacity |
+| `knobRadius` | `MantineRadius` | `'sm'` | Knob radius |
+| `knobSize` | `ResponsiveValue<number \| MantineSize \| (string & {})>` | `'sm'` | Knob size. Accepts a static value or a responsive breakpoint map. |
+| `onSizesChange` | `(sizes: number[]) => void` | - | Event called with the size of every pane in pixels when a change ends: a drag, a key, a double-click, a collapse or an expansion, `setSizes()` or `resetAll()`. Not called when the container resizes. |
+| `onSizesChanging` | `(sizes: number[]) => void` | - | Event called with the size of every pane in pixels while a drag changes them |
+| `orientation` | `SplitResizerOrientation` | `'vertical'` | Split orientation, `'vertical'` by default |
+| `radius` | `MantineRadius \| number` | `'xs'` | Resizer radius |
+| `redistribute` | `SplitRedistribute` | `'none'` | How a resizer borrows space from the panes past its neighbour, with three panes or more. `'none'` (default): only the two panes around it change size. `'nearest'`: once its neighbour has nothing left to give, the space comes from the next pane. `'equal'`: every pane the resizer moves towards gives an equal share. A function returns the size of every pane in pixels; the snap points and the collapse thresholds are then up to it. Dragging, the arrow keys, Home and End all follow it. |
+| `shiftStep` | `number` | `64` | Keyboard step when shift is pressed, default is 64 |
+| `size` | `ResponsiveValue<number \| MantineSize \| (string & {})>` | `'sm'` | Resizer size. Accepts a static value or a responsive breakpoint map. |
+| `sizes` | `(string \| number)[]` | - | Controlled sizes along the split axis, one per pane in order: numbers in pixels or strings with a CSS unit, within each pane's min and max. They stand in for `initialWidth` / `initialHeight`, which a double-click still resets to (or to the first `sizes`, without them). A resize that leaves them as they are is undone when it ends, as in a controlled input. |
+| `snapFrom` | `SnapReference` | `'before'` | Reference pane used to interpret `snapPoints`. `'before'` (default): each value is the pixel size of the pane that precedes the resizer. `'after'`: each value is the pixel size of the pane that follows the resizer. Both follow the reading direction: in RTL, the pane that precedes the resizer is on its right. |
+| `snapPoints` | `ResponsiveValue<SnapPointValue[]>` | `[]` | Snap pane size to the nearest listed value during active resizing. Accepts numbers (pixels) and percentage strings (e.g. `'50%'`, relative to the combined size of the two adjacent panes). Supports a Mantine breakpoint map for responsive snap sets. |
+| `snapTolerance` | `number` | `10` | Maximum distance in pixels from a snap point before snapping is applied. Default `10`. |
+| `spacing` | `ResponsiveValue<MantineSpacing>` | `'xs'` | Spacing between resizer and pane. Accepts a static value or a responsive breakpoint map. |
+| `splitRef` | `Ref<SplitHandlers>` | - | Receives the imperative handlers of the whole split |
+| `step` | `number` | `8` | Keyboard step, default is 8 |
+| `withKnob` | `boolean` | `false` | Display knob on hover |
+
+### SplitPane props
+
+| Prop | Type | Default | Description |
+| --- | --- | --- | --- |
+| `children` | `React.ReactNode` | required | Split pane content |
+| `collapseOnDoubleClick` | `boolean` | - | A double-click on an adjacent resizer collapses or expands this pane instead of resetting the panes to their initial sizes. Needs `collapsible`. `false` by default |
+| `collapseThreshold` | `ResponsiveValue<string \| number>` | - | Size below which a collapsible pane collapses while a resizer moves it, a number in pixels or a string with a CSS unit. Defaults to `minWidth` / `minHeight` along the split axis, or to `collapsedSize` when the pane has no minimum. Accepts a responsive breakpoint map. |
+| `collapsedSize` | `ResponsiveValue<string \| number>` | - | Size of the collapsed pane, `0` by default; a larger value keeps a rail of the pane visible. Accepts a responsive breakpoint map. |
+| `collapsible` | `boolean` | - | Lets the pane collapse: when a resizer drags it below `collapseThreshold`, with Enter on an adjacent resizer, with a double-click when `collapseOnDoubleClick` is set, or through the `collapse()` handler. `false` by default |
+| `grow` | `boolean` | `false` | Grow pane to fill available space |
+| `initialHeight` | `ResponsiveValue<string \| number>` | - | Initial height of the pane. Accepts a static value or a responsive breakpoint map. |
+| `initialWidth` | `ResponsiveValue<string \| number>` | - | Initial width of the pane. Accepts a static value or a responsive breakpoint map. |
+| `maxHeight` | `ResponsiveValue<string \| number>` | - | The maximum height of the pane when orientation is horizontal. Accepts a static value or a responsive breakpoint map. |
+| `maxWidth` | `ResponsiveValue<string \| number>` | - | The maximum width of the pane when orientation is vertical. Accepts a static value or a responsive breakpoint map. |
+| `minHeight` | `ResponsiveValue<string \| number>` | - | The minimum height of the pane when orientation is horizontal. Accepts a static value or a responsive breakpoint map. |
+| `minWidth` | `ResponsiveValue<string \| number>` | - | The minimum width of the pane when orientation is vertical. Accepts a static value or a responsive breakpoint map. |
+| `onCollapseChange` | `(collapsed: boolean) => void` | - | Event called when the pane collapses (`true`) or expands again (`false`) |
+| `onResetInitialSize` | `(e: MouseEvent<HTMLButtonElement, MouseEvent>) => void` | - | Event called to reset initial size |
+| `onResizeEnd` | `(size: SPLIT_PANE_SIZE) => void` | - | Event called when pane size changes |
+| `onResizeStart` | `() => void` | - | Event called when pane size starts changing |
+| `onResizing` | `(size: SPLIT_PANE_SIZE) => void` | - | Event called when pane size changes |
+
+### SplitResizer props
+
+| Prop | Type | Default | Description |
+| --- | --- | --- | --- |
+| `children` | `React.ReactNode` | - | Custom content rendered inside the resizer button. Useful for adding an icon or a label next to the default knob. Already supported at runtime via the underlying `UnstyledButton`; this prop just makes it visible to TypeScript. |
+| `color` | `MantineColor` | - | Key of `theme.colors` or any valid CSS color value, by default value depends on color scheme |
+| `cursorHorizontal` | `Cursor` | `'row-resize'` | The CSS cursor property for horizontal orientation |
+| `cursorVertical` | `Cursor` | `'col-resize'` | The CSS cursor property for vertical orientation |
+| `disabled` | `boolean` | `false` | Locks the resizer: no dragging, keyboard resizing, double-click reset, snap or collapse, and none of the resize events. It leaves the tab order and carries `aria-disabled` and `data-disabled`. A pane's own `collapse()` / `expand()` still work. `false` by default |
+| `gradient` | `MantineGradient` | - | Gradient configuration used when `variant="gradient"`, default value is `theme.defaultGradient` |
+| `hoverColor` | `MantineColor` | - | Highlight color on hover |
+| `hoverGradient` | `MantineGradient` | - | Gradient configuration used when `variant="gradient"` and `hover` is set, default value is `theme.defaultGradient` |
+| `knobAlwaysOn` | `boolean` | `true` | Always display knob |
+| `knobColor` | `MantineColor` | `'white'` | Knob color |
+| `knobHoverColor` | `MantineColor` | `'white'` | Knob hover color |
+| `knobOpacity` | `string \| number` | `0.5` | Knob opacity |
+| `knobRadius` | `MantineRadius` | `'sm'` | Knob radius |
+| `knobSize` | `ResponsiveValue<number \| MantineSize \| (string & {})>` | `'sm'` | Knob size. Accepts a static value or a responsive breakpoint map. |
+| `onDoubleClick` | `(event: MouseEvent<HTMLButtonElement, MouseEvent>) => void` | - | Event called when resizer is double-clicked |
+| `onResizeEnd` | `(sizes: SPLIT_PANE_RESIZE_SIZES) => void` | - | Event called when a resize operation ends. Fires after mouse up, touch end, and also after a double-click reset with the post-reset pane sizes. |
+| `onResizeStart` | `() => void` | - | Event called when a resize operation begins (mouse down / touch start) |
+| `onResizing` | `(sizes: SPLIT_PANE_RESIZE_SIZES) => void` | - | Event called continuously while panes are being resized (mouse move / touch move). Also fires once on a double-click reset with the post-reset pane sizes. |
+| `onSnap` | `(point: number \| null) => void` | - | Event called when the active snap point changes during resizing. Receives the resolved pixel value of the current snap point (expressed in the `snapFrom` reference), or `null` when the resizer leaves any snap zone. Fired once on enter and once on exit, not on every pointer tick. |
+| `orientation` | `SplitResizerOrientation` | `'vertical'` | Split orientation, `'vertical'` by default |
+| `radius` | `MantineRadius \| number` | `'xs'` | Resizer radius |
+| `shiftStep` | `number` | `64` | Keyboard step when shift is pressed, default is 64 |
+| `size` | `ResponsiveValue<number \| MantineSize \| (string & {})>` | `'sm'` | Resizer size. Accepts a static value or a responsive breakpoint map. |
+| `snapFrom` | `SnapReference` | `'before'` | Reference pane used to interpret `snapPoints`. `'before'` (default): each value is the pixel size of the pane that precedes the resizer. `'after'`: each value is the pixel size of the pane that follows the resizer. Both follow the reading direction: in RTL, the pane that precedes the resizer is on its right. |
+| `snapPoints` | `ResponsiveValue<SnapPointValue[]>` | `[]` | Snap pane size to the nearest listed value during active resizing. Accepts numbers (pixels) and percentage strings (e.g. `'50%'`, relative to the combined size of the two adjacent panes). Supports a Mantine breakpoint map for responsive snap sets. |
+| `snapTolerance` | `number` | `10` | Maximum distance in pixels from a snap point before snapping is applied. Default `10`. |
+| `spacing` | `ResponsiveValue<MantineSpacing>` | `'xs'` | Spacing between resizer and pane. Accepts a static value or a responsive breakpoint map. |
+| `step` | `number` | `8` | Keyboard step, default is 8 |
+| `withKnob` | `boolean` | `false` | Display knob on hover |
+
+## Styles API reference
+
+### Split Styles API reference
+
+**Split selectors**
+
+| Selector | Static selector | Description |
+| --- | --- | --- |
+| root | `.mantine-Split-root` | Root element |
+
+**Split CSS variables**
+
+| Selector | Variable | Description |
+| --- | --- | --- |
+| root | `--split-inline` | Make main split container inline` |
+
+**Split data attributes**
+
+| Selector | Attribute | Condition | Value |
+| --- | --- | --- | --- |
+| root | `data-orientation` | - | horizontal \| vertical |
+
+### SplitPane Styles API reference
+
+**SplitPane selectors**
+
+| Selector | Static selector | Description |
+| --- | --- | --- |
+| root | `.mantine-SplitPane-root` | Root element |
+
+**SplitPane data attributes**
+
+| Selector | Attribute | Condition | Value |
+| --- | --- | --- | --- |
+| root | `data-orientation` | - | horizontal \| vertical |
+| root | `data-collapsed` | The pane is collapsed | - |
+
+### SplitResizer Styles API reference
+
+**SplitResizer selectors**
+
+| Selector | Static selector | Description |
+| --- | --- | --- |
+| root | `.mantine-SplitResizer-root` | Root element |
+
+**SplitResizer CSS variables**
+
+| Selector | Variable | Description |
+| --- | --- | --- |
+| root | `--split-resizer-size` | Controls resizer size |
+| root | `--split-resizer-color` | Controls resizer color |
+| root | `--split-resizer-hover-color` | Controls resizer color |
+| root | `--split-resizer-opacity` | Controls resizer opacity |
+| root | `--split-resizer-radius` | Controls resizer border-radius |
+| root | `--split-resizer-knob-size` | Controls resizer knob size |
+| root | `--split-resizer-knob-opacity` | Controls resizer knob opacity |
+| root | `--split-resizer-knob-radius` | Controls resizer knob border-radius |
+| root | `--split-resizer-knob-color` | Controls resizer knob color |
+| root | `--split-resizer-knob-hover-color` | Controls resizer knob hover color |
+| root | `--split-resizer-spacing` | Controls resizer spacing |
+| root | `--split-resizer-cursor-vertical` | Controls resizer cursor in vertical mode |
+| root | `--split-resizer-cursor-horizontal` | Controls resizer cursor in horizontal mode |
+
+**SplitResizer data attributes**
+
+| Selector | Attribute | Condition | Value |
+| --- | --- | --- | --- |
+| root | `data-orientation` | - | horizontal \| vertical |
+| root | `data-snapping` | The resizer is inside a snap zone | - |
+| root | `data-disabled` | `disabled` prop is set | - |
+
+## Upgrade guide
+
+This page collects the **breaking changes** and **migration steps** for each major version of `@gfazioli/mantine-split-pane`. If you are starting a new project, you can skip this page — everything here is about updating existing code from an older version.
+
+New features introduced in a release (that do not break anything) are **not** listed here. See the [GitHub Releases](https://github.com/gfazioli/mantine-split-pane/releases) page or the newsletter for the full changelog.
+
+## v4.3.0
+
+v4.3.0 is a minor release: no prop, type or export changes or goes away, and a `Split` that sets none of the new props resizes as before. What changes is the markup: for assistive technologies, and for the tests that find a resizer the same way or compare snapshots.
+
+### Behavior change: the resizer is a separator
+
+`Split.Resizer` still renders a `<button>` element, now with `role="separator"`, `aria-orientation`, `aria-controls` and its value in percent, as the [window splitter pattern](https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/) asks. Screen readers announce a separator and its position instead of a button, and queries by role follow:
+
+```tsx
+// Before
+screen.getByRole('button', { name: 'Resize' });
+
+// After
+screen.getByRole('separator', { name: 'Resize' });
+```
+
+A `role` you pass to `Split.Resizer` yourself still wins. CSS that selects `button` is not affected.
+
+### Also new on the keyboard
+
+Home and End on a focused resizer now resize the panes. They used to scroll the page.
+
+The Arrow keys now leave a snap point: with a `step` shorter than `snapTolerance`, the default, the resizer used to stay on it for good. And a resize made with the keys survives when the container changes size, as a drag does: it used to go back to the last drag, or to the percentage the pane started from.
+
+### In your snapshots
+
+Every pane now has an `id`, which `aria-controls` points at, unless you set your own. Together with the attributes above, it changes the markup of a stored snapshot.
+
+## v4.1.2
+
+v4.1.2 is a patch release with no source-level breaking changes — `Split.Resizer`, `Split.Pane`, and `Split` keep the exact same prop signatures and exports as v4.1.0/v4.1.1. There is **one subtle behavior change** worth knowing about if you handle the lifecycle callbacks.
+
+### Behavior change: onResizing / onResizeEnd now fire on a double-click reset
+
+Before v4.1.2, a double-click on the resizer reset both adjacent panes to their `initialWidth` / `initialHeight` values but **did not fire** the `onResizing` or `onResizeEnd` callbacks. From v4.1.2, both callbacks fire once after the reset:
+
+- On `Split.Resizer`, with `{ beforePane, afterPane }` carrying the post-reset sizes.
+- On each `Split.Pane`, with that pane's own `{ width, height }`.
+
+If your handlers assumed "`onResizeEnd` only fires after a real drag", you will now receive an extra call on every double-click reset. The fix on the consumer side is usually a no-op (the new call carries the correct sizes), but if you keep ratio/state machinery keyed off "drag happened", branch on `onDoubleClick` instead.
+
+The pane's internal drag tracking is intentionally **not** updated by this emission — the `resetInitialSize` is preserved across subsequent container resizes.
+
+### Additive: notifyResizing / notifyResizeEnd on SplitPaneHandlers
+
+Two new imperative methods have been added to `SplitPaneHandlers` (the type exposed by the `Split.Pane` ref):
+
+- `notifyResizing(size)` — forwards to the consumer's `onResizing` prop without touching drag bookkeeping.
+- `notifyResizeEnd(size)` — same, for `onResizeEnd`.
+
+These are used internally by `Split.Resizer` to emit lifecycle events after a double-click reset without re-marking the pane as dragged. They are additive: existing callers of the imperative handle don't need to change.
+
+## v4.1.1
+
+v4.1.1 is a patch release with no behavior changes. The only adjustment surfaces in TypeScript:
+
+### Additive: children typing on Split.Resizer
+
+`Split.Resizer` has always accepted children at runtime (it renders an `UnstyledButton` and spreads the rest of its props through), but the public type omitted `children` from `SplitResizerBaseProps`, causing TypeScript to reject `<Split.Resizer>...</Split.Resizer>`. From v4.1.1 the type declares `children?: React.ReactNode`. No migration needed — code that previously worked at runtime now also type-checks.
+
+## v3
+
+> **Note well**
+>
+> Version 3 introduces **responsive sizing** for pane and resizer props, enabling breakpoint-driven layouts that adapt to the viewport.
+> It also adds **container resize tracking**, where percentage-based pane sizes automatically recalculate when the parent container changes dimensions.
+> Some prop types have been widened to support responsive values, which may require TypeScript type updates in your code.
+>
+> ↓ Follow the instructions below to update your code ↓
+
+### Breaking changes in v3
+
+- **Pane size props now accept `ResponsiveValue<T>`** — All `Split.Pane` sizing props (`initialWidth`, `initialHeight`, `minWidth`, `minHeight`, `maxWidth`, `maxHeight`) have changed their accepted type from `number | string` to `ResponsiveValue<number | string>`. Plain scalar values still work, but TypeScript consumers that explicitly type these props as `number | string` will need to update their types.
+
+- **Resizer props widened to `ResponsiveValue<T>`** — The `size`, `knobSize`, and `spacing` props on both `Split` and `Split.Resizer` now also accept responsive breakpoint maps instead of only scalar values.
+
+- **Imperative handler return types widened** — `getMinWidth()`, `getMaxWidth()`, `getMinHeight()`, `getMaxHeight()` now return `number | undefined` instead of `number`. Similarly, `getInitialWidth()` and `getInitialHeight()` return `number | string | undefined`. Code that uses these handlers without checking for `undefined` may break.
+
+- **`spacing` removed from `SplitContext` interface** — The redundant `spacing` field was removed from the internal `SplitContext` (it is inherited from `SplitResizerContextProps`). This only affects consumers who directly reference `SplitContext` types or mock the context in tests.
+
+### Migration from v2 to v3
+
+#### Step 1: Update TypeScript types for pane size props
+
+If you have wrapper components or utilities that explicitly type pane size props, update them:
+
+```tsx
+// After (v3)
+import type { ResponsiveValue } from '@gfazioli/mantine-split-pane';
+
+// Before (v2)
+interface MySidebarProps {
+  width: number | string;
+}
+
+interface MySidebarProps {
+  width: ResponsiveValue<number | string>;
+}
+```
+
+Plain `number` and `string` values continue to work without changes — no JSX updates needed unless you use responsive breakpoint maps.
+
+#### Step 2: Handle undefined returns from imperative handlers
+
+```tsx
+// Before (v2)
+const min = paneRef.current.getMinWidth(); // number
+
+// After (v3)
+const min = paneRef.current.getMinWidth(); // number | undefined
+if (min !== undefined) {
+  console.log('Min width:', min);
+}
+```
+
+#### Step 3: Use rem and em units (new in v3)
+
+Starting from v3, all size props (`initialWidth`, `initialHeight`, `minWidth`, `maxWidth`, `minHeight`, `maxHeight`) now support `rem` and `em` units in addition to `px` and `%`:
+
+```tsx
+<Split.Pane initialWidth="20rem" minWidth="10em" />
+```
+
+#### Step 4: Use responsive values (new feature)
+
+You can now pass breakpoint maps to pane size props and resizer props:
+
+```tsx
+<Split
+  size={{ base: 'sm', lg: 'md' }}
+  spacing={{ base: 'xs', md: 'sm' }}
+>
+  <Split.Pane
+    initialWidth={{ base: '100%', md: '30%' }}
+    minWidth={{ base: 100, lg: 200 }}
+  >
+    <Sidebar />
+  </Split.Pane>
+
+  <Split.Resizer />
+
+  <Split.Pane grow>
+    <MainContent />
+  </Split.Pane>
+</Split>
+```
+
+## v2
+
+> **Note well**
+>
+> This version of the package is a complete rewrite of the previous version.
+> We have rewritten the component to address some limitations of the previous version, particularly with **multiple panes**.
+> We have made the `Split.Resizer` component visible and usable so that it can be customized and managed more easily.
+> The API has changed, and some props have been removed or modified.
+>
+> ↓ Follow the instructions below to update your code ↓
+
+### Breaking changes in v2
+
+- Added the new `Split.Resizer` component to manage the resizer between the panes. The `Split.Resizer` component is now a child of the `Split` component and is used to manage the resizing of the panes.
+- The `Split` component structure has changed. The `Split` component now needs the `Split.Pane` component as as well as the `Split.Resizer` component.
+- The `Split.Pane` component props have changed. We have moved the resizer props to the `Split.Resizer` component. The `Split.Pane` component now only accepts props related to the pane itself.
+- The `Split.Pane` `onDoubleClick` prop has been removed. You can now use the `onResetInitialSize` event to manage the double click event. The `onResetInitialSize` event is triggered when the user double clicks on the resizer to reset the initial size of the pane.
+- You can still use the `onDoubleClick` prop to manage the double click event in the `Split.Resizer` component.
+- The `step` and `shiftStep` props are now accessible both for the `Split` and `Split.Resizer` components. Those props are not accessible for the `Split.Pane` component.
+- In the `Split.Pane` component all props related to the resizer have been removed. Now you can use the `Split.Resizer` component to manage the resizer between the panes. Have a look at the [Props](https://gfazioli.github.io/mantine-split-pane/?t=props) section for more information.
+
+### JSX structure v1
+
+```tsx
+<Split>
+  <Split.Pane>
+    <h1>Pane 1</h1>
+  </Split.Pane>
+
+  <Split.Pane>
+    <h1>Pane 2</h1>
+  </Split.Pane>
+</Split>
+```
+
+### JSX structure v2
+
+```tsx
+<Split>
+  <Split.Pane>
+    <h1>Pane 1</h1>
+  </Split.Pane>
+
+  <Split.Resizer />
+
+  <Split.Pane>
+    <h1>Pane 2</h1>
+  </Split.Pane>
+</Split>
+```
+
+> **Good news!**
+>
+> Starting from version 2.6, you can now use the `autoResizers` prop to automatically insert `Split.Resizer` components between panes, restoring a JSX structure similar to v1 without manually adding resizers. Simply set `autoResizers={true}` on the `Split` component:
+>
+> ```tsx
+> <Split autoResizers>
+>   <Split.Pane>
+>     <h1>Pane 1</h1>
+>   </Split.Pane>
+>
+>   <Split.Pane>
+>     <h1>Pane 2</h1>
+>   </Split.Pane>
+> </Split>
+> ```
+>
+> See the [Auto Resizers](https://gfazioli.github.io/mantine-split-pane/?t=docs#auto-resizers) section for more details.
