@@ -182,6 +182,14 @@ interface Entry {
   element?: HTMLElement;
 }
 
+/** A collapsed pane keeps its collapsed size, even a grow pane */
+function getPaneFlex(pane: UseSplitPane, collapsed: boolean) {
+  if (collapsed) {
+    return 'none';
+  }
+  return pane.grow ? '1' : 'initial';
+}
+
 /**
  * The engine of `Split` without its markup: drag, keyboard, snap points, collapsible panes,
  * redistribution and the separator semantics on elements of your own.
@@ -255,11 +263,11 @@ export function useSplit(options: UseSplitOptions): UseSplitReturnValue {
       onCollapseChange: (next) =>
         optionsRef.current.onCollapseChange?.(keysRef.current.indexOf(key), next),
       onCollapsedRender: (next) => {
-        // A grow pane leaves the flex layout now, not at the next render: the sizes reported in
-        // this same event are measured on the new one
+        // The pane leaves the flex layout now, not at the next render: the sizes reported in this
+        // same event are measured on the new one
         const element = entries.get(key)?.pane.handle.splitPane;
-        if (pane.grow && element) {
-          element.style.flex = next ? 'none' : '1';
+        if (element) {
+          element.style.flex = getPaneFlex(pane, next);
         }
         setKey(setCollapsedKeys, key, next);
       },
@@ -375,14 +383,12 @@ export function useSplit(options: UseSplitOptions): UseSplitReturnValue {
   const getPaneProps: UseSplitReturnValue['getPaneProps'] = ({ index }) => {
     const key = keys[index];
     const collapsed = collapsedKeys.includes(key);
-    const flex = panes[index].grow ? 1 : 'initial';
 
     return {
       ref: entries.get(key)!.pane.setElement as React.RefCallback<HTMLElement>,
       // By position: a pane's own `id` is any string, and an id attribute is not
       id: `${baseId}pane-${index}`,
-      // A collapsed pane keeps its collapsed size, even a grow pane
-      style: { flex: collapsed ? 'none' : flex, overflow: 'hidden' },
+      style: { flex: getPaneFlex(panes[index], collapsed), overflow: 'hidden' },
       'data-orientation': orientation,
       'data-collapsed': collapsed || undefined,
     };

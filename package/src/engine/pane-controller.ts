@@ -302,9 +302,7 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
    * Stores the pane's share of the container, so it survives a container resize. Both are measured
    * now: in rows with no height the container has just moved with its panes.
    */
-  const storeDragRatio = () => {
-    const space = options.engine.getSpace();
-
+  const storeDragRatio = (space = options.engine.getSpace()) => {
     if (element && space > 0) {
       dragRatio = element.getBoundingClientRect()[getAxis()] / space;
     }
@@ -314,9 +312,9 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
 
   const isShare = () => dragRatio === null && isPercentageValue(declared);
 
-  const keepRatio = () => {
+  const keepRatio = (space?: number) => {
     if (!collapsed && followsContainer()) {
-      storeDragRatio();
+      storeDragRatio(space);
     }
   };
 
@@ -477,11 +475,18 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
 
     dragRatio = null;
     declare(getInitial(axis));
-    const width = getInitialSize('width');
-    const height = getInitialSize('height');
+    let width: PaneSize | undefined;
+    let height: PaneSize | undefined;
 
-    element.style.width = withPx(width ?? 'auto');
-    element.style.height = withPx(height ?? 'auto');
+    // Twice, and not by mistake: a pane with no size takes the one its content gives it, and once
+    // that is written flexbox squeezes it beside the others. The second measure is the layout a
+    // split has always opened with.
+    for (let pass = 0; pass < 2; pass += 1) {
+      width = getInitialSize('width');
+      height = getInitialSize('height');
+      element.style.width = withPx(width ?? 'auto');
+      element.style.height = withPx(height ?? 'auto');
+    }
 
     if (collapsed) {
       const collapsedPx = getCollapsedPx(axis);
