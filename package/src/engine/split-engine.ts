@@ -121,10 +121,10 @@ export interface SplitEngine {
   writePanes: (write: () => void) => void;
 
   /**
-   * Gives the panes of a controlled split the strip a container leaves when it grows during a drag
-   * (a scrollbar that goes away), before `endChange` reports them
+   * Scales a controlled split to a container that grew during a drag (a scrollbar that goes away),
+   * before anyone hears of the new sizes. Space that was empty before the drag stays empty.
    */
-  fillAfterDrag: () => void;
+  fillAfterDrag: (dragged: Array<SplitPaneHandlers | null | undefined>) => void;
 
   /** Runs `change` between `beginChange` and `endChange` */
   change: (change: () => void) => void;
@@ -582,16 +582,19 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
 
     writePanes,
 
-    fillAfterDrag: () => {
+    fillAfterDrag: (dragged) => {
       if (!options.sizes || !change) {
         return;
       }
 
-      const empty = getEmpty();
-      if (empty - change.empty > 1) {
+      const grown = getEmpty() - change.empty;
+      if (grown > 1) {
         const space = getSpace();
-        getInternals().forEach((pane) => pane?.keepRatio(space - empty));
-        getInternals().forEach((pane) => pane?.follow(space));
+        const handles = options.getPanes();
+        handles.forEach((handle) =>
+          getPaneInternals(handle)?.keepRatio(space - grown, dragged.includes(handle))
+        );
+        handles.forEach((handle) => getPaneInternals(handle)?.follow(space));
       }
     },
 
@@ -631,6 +634,12 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
         applied.panes.every((pane, index) => pane === panes[index]);
       if (applied?.panes.length !== panes.length) {
         first = options.sizes;
+      }
+
+      // The size a pane had across the split was along it before a turn: text would wrap in it
+      if (!same) {
+        const across = options.orientation === 'vertical' ? 'height' : 'width';
+        panes.forEach((handle) => handle?.splitPane?.style.setProperty(across, 'auto'));
       }
 
       const space = getSpace();

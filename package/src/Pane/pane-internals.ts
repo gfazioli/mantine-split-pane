@@ -68,10 +68,10 @@ export interface SplitPaneInternals {
 
   /**
    * Has a container resize scale the pane from the size it has now, if the pane follows the
-   * container: it was dragged, or its size was set as a percentage. Its share is taken of `space`,
-   * what there is now by default.
+   * container: it was `dragged`, now or before, or its size was set as a percentage. Its share is
+   * taken of `space`, what there is now by default.
    */
-  keepRatio: (space?: number) => void;
+  keepRatio: (space?: number, dragged?: boolean) => void;
 
   /** Takes the size of a pane that follows the container again, from the `space` there is now */
   follow: (space: number) => void;

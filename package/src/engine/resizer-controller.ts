@@ -521,6 +521,9 @@ export function createResizerController(
     document.body.style.webkitUserSelect = 'initial';
     document.body.style.cursor = 'initial';
 
+    const dragged = [options.getBefore(), options.getAfter(), ...borrowedFrom];
+    options.engine.fillAfterDrag(dragged);
+
     const pair = readPair();
     if (!pair) {
       options.engine.endChange(true);
@@ -529,13 +532,12 @@ export function createResizerController(
 
     const [before, after] = pair;
     options.onResizeEnd?.({ beforePane: before.box, afterPane: after.box });
-    [before.handle, after.handle, ...borrowedFrom].forEach((handle) => {
+    dragged.forEach((handle) => {
       const pane = readPane(handle, getAxis());
       if (pane) {
-        handle.onResizeEnd?.(pane.box);
+        pane.handle.onResizeEnd?.(pane.box);
       }
     });
-    options.engine.fillAfterDrag();
     options.engine.endChange();
   };
 

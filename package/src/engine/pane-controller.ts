@@ -312,8 +312,8 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
 
   const isShare = () => dragRatio === null && isPercentageValue(declared);
 
-  const keepRatio = (space?: number) => {
-    if (!collapsed && followsContainer()) {
+  const keepRatio = (space?: number, dragged = false) => {
+    if (!collapsed && (dragged || followsContainer())) {
       storeDragRatio(space);
     }
   };
@@ -480,11 +480,12 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
 
     // Twice, and not by mistake: a pane with no size takes the one its content gives it, and once
     // that is written flexbox squeezes it beside the others. The second measure is the layout a
-    // split has always opened with.
+    // split has always opened with. The order counts too: a split that turns into rows measures
+    // the height of its text at the new width, not in the narrow column it was.
     for (let pass = 0; pass < 2; pass += 1) {
       width = getInitialSize('width');
-      height = getInitialSize('height');
       element.style.width = withPx(width ?? 'auto');
+      height = getInitialSize('height');
       element.style.height = withPx(height ?? 'auto');
     }
 

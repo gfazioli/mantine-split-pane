@@ -37,6 +37,14 @@ function getEdges(container: Element, axis: 'width' | 'height') {
   );
 }
 
+/** `data-content` is a width, or with `data-text` an area: the wider the pane, the lower its text */
+function getContent(pane: HTMLElement, axis: 'width' | 'height') {
+  const { content, text } = pane.dataset;
+  return axis === 'height' && text
+    ? Number(text) / (parseFloat(pane.style.width) || 200)
+    : Number(content ?? CONTENT);
+}
+
 function layOut(container: HTMLElement) {
   const axis = getAxis(container);
   const children = ([...container.children] as HTMLElement[]).filter((child) => {
@@ -54,11 +62,7 @@ function layOut(container: HTMLElement) {
     const rigid = isResizer && container.dataset.controlled;
     return {
       child,
-      base: Number.isNaN(written)
-        ? isResizer
-          ? RESIZER
-          : Number(pane.dataset.content ?? CONTENT)
-        : written,
+      base: Number.isNaN(written) ? (isResizer ? RESIZER : getContent(pane, axis)) : written,
       margin:
         axis === 'width'
           ? px(style.marginLeft) + px(style.marginRight)
@@ -173,7 +177,11 @@ afterEach(() => {
 });
 
 type Sizes = Array<number | string>;
-type PaneProps = Omit<React.ComponentProps<typeof Split.Pane>, 'children'> & { id?: string };
+type PaneProps = Omit<React.ComponentProps<typeof Split.Pane>, 'children'> & {
+  id?: string;
+  'data-content'?: number;
+  'data-text'?: number;
+};
 type SplitProps = Omit<React.ComponentProps<typeof Split>, 'children'>;
 
 let setSizes: (sizes: Sizes) => void;
@@ -451,6 +459,33 @@ describe('Split in a layout', () => {
       expect(root).toBeInTheDocument();
     });
 
+    it('is filled by panes in pixels too, once a drag has moved them', () => {
+      const { resizers, sizes } = setup({ size: 610, initial: [300, 300], panes: [{}, {}] });
+      const { left } = resizers()[0].getBoundingClientRect();
+      fireEvent.mouseDown(resizers()[0], { clientX: left + 5 });
+      fireEvent.mouseMove(document, { clientX: left + 35 });
+      resize(910);
+      fireEvent.mouseUp(document);
+      expect(sizes()).toEqual([495, 405]);
+    });
+
+    it('keeps the part left empty on purpose when the container grows during a drag', () => {
+      const onResizeEnd = jest.fn();
+      const { resizers, sizes, onSizesChange } = setup({
+        size: 610,
+        initial: ['25%', '25%'],
+        panes: [{ onResizeEnd }, {}],
+      });
+      const { left } = resizers()[0].getBoundingClientRect();
+      fireEvent.mouseDown(resizers()[0], { clientX: left + 5 });
+      fireEvent.mouseMove(document, { clientX: left + 35 });
+      resize(910);
+      fireEvent.mouseUp(document);
+      expect(sizes()).toEqual([270, 180]);
+      expect(onSizesChange).toHaveBeenLastCalledWith([270, 180]);
+      expect(onResizeEnd).toHaveBeenLastCalledWith(expect.objectContaining({ width: 270 }));
+    });
+
     it('changes with the resizers', () => {
       const { drag, sizes, empty } = setup({ ...thirds, size: 820 });
       drag(0, 40);
@@ -642,6 +677,22 @@ describe('Split in a layout', () => {
       panes: panes.map((pane, index) => ({ ...pane, 'data-content': content[index] })),
     });
     expect(sizes()).toEqual(expected);
+  });
+
+  it.each([
+    ['no sizes', undefined, [{}, {}]],
+    ['a size in columns only', undefined, [{ initialWidth: 80 }, {}]],
+    ['shares', ['50%', '50%'], [{}, {}]],
+  ])('turns into the rows it would open with: %s', (_, initial, panes) => {
+    const texts = (panes as PaneProps[]).map((pane, index) => ({
+      ...pane,
+      'data-text': 20000 * (index + 1),
+    }));
+    const turned = setup({ size: 400, initial, panes: texts });
+    space = undefined;
+    setProps({ orientation: 'horizontal' });
+    // At the 200 pixels across, not in the columns they were
+    expect(turned.sizes()).toEqual(initial ? [150, 150] : [100, 200]);
   });
 
   it('keeps a percentage given with `setSizes` a percentage', () => {
