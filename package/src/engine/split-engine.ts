@@ -335,13 +335,11 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
   };
 
   /** The strip the panes of a controlled split leave at the end of the space they share */
-  const getEmpty = () => {
-    const axis = getSplitAxis(options.orientation);
-    return readPanes().reduce(
+  const getEmpty = () =>
+    readPanes().reduce(
       (rest, { size, collapse }) => (collapse?.collapsed ? rest : rest - size),
       getSpace()
     );
-  };
 
   const writePanes = (write: () => void) => {
     const before = getContainerSize();
