@@ -5,6 +5,7 @@ import {
   IconHeartFilled,
   IconLicense,
   IconPackage,
+  IconRobot,
   IconUserCode,
   IconVersions,
 } from '@tabler/icons-react';
@@ -59,6 +60,13 @@ export function PageHeader({ data }: PageHeaderProps) {
             link={data.mdxFileUrl}
           >
             Edit this page
+          </PageHeaderLink>
+          <PageHeaderLink
+            label="AI agents"
+            icon={<IconRobot size={18} stroke={1.5} />}
+            link="llms.txt"
+          >
+            This page as Markdown
           </PageHeaderLink>
           <PageHeaderLink
             label="Built by"

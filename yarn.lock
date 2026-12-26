@@ -6367,6 +6367,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"github-slugger@npm:^2.0.0":
+  version: 2.0.0
+  resolution: "github-slugger@npm:2.0.0"
+  checksum: 10c0/21b912b6b1e48f1e5a50b2292b48df0ff6abeeb0691b161b3d93d84f4ae6b1acd6ae23702e914af7ea5d441c096453cf0f621b72d57893946618d21dd1a1c486
+  languageName: node
+  linkType: hard
+
 "glob-parent@npm:^5.1.2":
   version: 5.1.2
   resolution: "glob-parent@npm:5.1.2"
@@ -8019,6 +8026,7 @@ __metadata:
     "@mantine-tests/core": "npm:^2.1.0"
     "@mantine/core": "npm:9.9.2"
     "@mantine/hooks": "npm:9.9.2"
+    "@mdx-js/mdx": "npm:^3.0.0"
     "@rollup/plugin-node-resolve": "npm:^16.1.0"
     "@rollup/plugin-replace": "npm:^6.1.0"
     "@storybook/addon-themes": "npm:^10.6.11"
@@ -8041,6 +8049,7 @@ __metadata:
     esbuild-jest: "npm:^0.5.0"
     fs-extra: "npm:^11.4.1"
     gh-pages: "npm:^6.3.0"
+    github-slugger: "npm:^2.0.0"
     hash-css-selector: "npm:^1.1.0"
     identity-obj-proxy: "npm:^3.0.0"
     jest: "npm:^29.7.0"
