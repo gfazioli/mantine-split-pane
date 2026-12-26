@@ -71,8 +71,8 @@ function Demo() {
 
 const code = `
 import { useState } from 'react';
-import { Split } from '@gfazioli/mantine-split-pane';
-import { Button, Group, Paper, Stack, Title } from '@mantine/core';
+import { Split, SPLIT_PANE_SIZE } from '@gfazioli/mantine-split-pane';
+import { Button, Code, Group, Paper, Stack, Title } from '@mantine/core';
 
 function Demo() {
   const [mode, setMode] = useState<'horizontal' | 'vertical'>('vertical');

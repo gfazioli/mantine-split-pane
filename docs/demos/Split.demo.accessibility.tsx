@@ -51,9 +51,11 @@ function Demo(props: SplitProps) {
 
 const code = `
 import { Split } from '@gfazioli/mantine-split-pane';
-import { Paper } from '@mantine/core';
+import { Paper, Title } from '@mantine/core';
 
 function Demo() {
+  const paperProps = { withBorder: true, w: '100%', mih: '100%' };
+
   return (
     <Split{{props}}>
       <Split.Pane>

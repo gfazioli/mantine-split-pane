@@ -61,7 +61,7 @@ function Demo(props: any) {
 
 const code = (props: any) => `
 import { Split } from '@gfazioli/mantine-split-pane';
-import { Paper } from '@mantine/core';
+import { Paper, Title } from '@mantine/core';
 import { useLocalStorage } from '@mantine/hooks';
 
 function Demo() {
@@ -81,11 +81,11 @@ function Demo() {
 
       <Split.Resizer
         variant="gradient"
-        gradient={{ from: '${props.gradientFrom}', to: '${props.gradientTo}', deg: '${props.gradientDegree}' }}
+        gradient={{ from: '${props.gradientFrom}', to: '${props.gradientTo}', deg: ${props.gradientDegree} }}
         hoverGradient={{
           from: '${props.hoverGradientFrom}',
           to: '${props.hoverGradientTo}',
-          deg: '${props.hoverGradientDegree}',
+          deg: ${props.hoverGradientDegree},
         }}
       />
 

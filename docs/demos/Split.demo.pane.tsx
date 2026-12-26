@@ -73,7 +73,7 @@ function Demo() {
 
 const code = `
 import { Split } from '@gfazioli/mantine-split-pane';
-import { Paper } from '@mantine/core';
+import { Code, Paper, Stack, Title } from '@mantine/core';
 
 function Demo() {
   return (
