@@ -59,6 +59,13 @@ export const mantineComponentsDataDisplay: MantineComponentLink[] = [
     newWindow: true,
   },
   {
+    key: 'dot-map',
+    title: 'Dot Map',
+    href: 'https://gfazioli.github.io/mantine-dot-map',
+    newWindow: true,
+    new: true,
+  },
+  {
     key: 'dynamic-island',
     title: 'Dynamic Island',
     href: 'https://gfazioli.github.io/mantine-dynamic-island',
@@ -145,7 +152,6 @@ export const mantineComponentsInputsNavigation: MantineComponentLink[] = [
     title: 'Wallet',
     href: 'https://gfazioli.github.io/mantine-wallet',
     newWindow: true,
-    new: true,
   },
 ];
 
