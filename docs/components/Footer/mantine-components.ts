@@ -59,11 +59,17 @@ export const mantineComponentsDataDisplay: MantineComponentLink[] = [
     newWindow: true,
   },
   {
+    key: 'device',
+    title: 'Device',
+    href: 'https://gfazioli.github.io/mantine-device',
+    newWindow: true,
+    new: true,
+  },
+  {
     key: 'dot-map',
     title: 'Dot Map',
     href: 'https://gfazioli.github.io/mantine-dot-map',
     newWindow: true,
-    new: true,
   },
   {
     key: 'dynamic-island',
