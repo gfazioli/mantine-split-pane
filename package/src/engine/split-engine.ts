@@ -6,7 +6,13 @@ import {
 import type { SPLIT_PANE_SIZE, SplitPaneHandlers } from '../Pane/SplitPane';
 import type { SplitResizerOrientationValue } from '../Resizer/SplitResizer';
 import type { MovePane, SplitRedistribute } from './move';
-import { collapsesAt, isPercentageValue, type PaneSize, type SplitAxis } from './pane-controller';
+import {
+  collapsesAt,
+  getLayoutSize,
+  isPercentageValue,
+  type PaneSize,
+  type SplitAxis,
+} from './pane-controller';
 
 /** A mounted pane read at one moment: its size and limits in pixels along the split axis */
 export interface PaneState extends MovePane {
@@ -209,7 +215,7 @@ function getOuterSize(element: Element, axis: SplitAxis) {
     axis === 'width'
       ? [style.marginLeft, style.marginRight]
       : [style.marginTop, style.marginBottom];
-  return element.getBoundingClientRect()[axis] + (parseFloat(start) || 0) + (parseFloat(end) || 0);
+  return getLayoutSize(element, axis) + (parseFloat(start) || 0) + (parseFloat(end) || 0);
 }
 
 /** Reads a pane along `axis`, `null` when it is not mounted */
@@ -223,7 +229,8 @@ export function readPane(
     return null;
   }
 
-  const { width, height } = element.getBoundingClientRect();
+  const width = getLayoutSize(element, 'width');
+  const height = getLayoutSize(element, 'height');
   const box = { width, height };
 
   return {
@@ -283,7 +290,7 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
     const axis = getSplitAxis(options.orientation);
     return options
       .getPanes()
-      .map((handle) => handle?.splitPane?.getBoundingClientRect()[axis] ?? 0);
+      .map((handle) => (handle?.splitPane ? getLayoutSize(handle.splitPane, axis) : 0));
   };
 
   const getControlledKey = () =>
@@ -292,7 +299,7 @@ export function createSplitEngine(initialOptions: SplitEngineOptions): SplitEngi
   const getInternals = () => options.getPanes().map(getPaneInternals);
 
   const getContainerSize = () =>
-    container?.getBoundingClientRect()[getSplitAxis(options.orientation)] ?? 0;
+    container ? getLayoutSize(container, getSplitAxis(options.orientation)) : 0;
 
   /** @param sizes - the layout the panes are about to take, when it is not the one they have */
   const getSpace = (size = getContainerSize(), sizes?: Array<PaneSize | undefined>) => {

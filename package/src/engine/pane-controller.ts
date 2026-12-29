@@ -92,6 +92,47 @@ function withPx(value: PaneSize) {
   return typeof value === 'number' ? `${value}px` : value;
 }
 
+
+/**
+ * An element's size along `axis` in layout pixels. `getBoundingClientRect` includes CSS
+ * transforms (a Modal's `pop` starts at `scale(0.9)`), so a percentage taken of it sticks
+ * once the transform ends. Dividing by the cumulative scale of the element and its ancestors
+ * recovers the layout size.
+ */
+export function getLayoutSize(element: Element, axis: SplitAxis): number {
+  const rect = element.getBoundingClientRect()[axis];
+  const scale = getCumulativeScale(element, axis);
+  return scale === 0 ? 0 : rect / scale;
+}
+
+function getCumulativeScale(element: Element, axis: SplitAxis): number {
+  let scale = 1;
+
+  for (let current: Element | null = element; current; current = current.parentElement) {
+    const transform = window.getComputedStyle(current).transform;
+    if (!transform || transform === 'none') {
+      continue;
+    }
+
+    if (transform.startsWith('matrix3d(')) {
+      const values = transform
+        .slice(9, -1)
+        .split(',')
+        .map((value) => Number(value.trim()));
+      scale *= axis === 'width' ? values[0] : values[5];
+    } else if (transform.startsWith('matrix(')) {
+      const values = transform
+        .slice(7, -1)
+        .split(',')
+        .map((value) => Number(value.trim()));
+      scale *= axis === 'width' ? values[0] : values[3];
+    }
+  }
+
+  return scale;
+}
+
+
 /**
  * Owns one pane's sizes: it writes them to the element's style, so a drag never renders, and keeps
  * the collapse state and the ratio a drag left. `Split.Pane` and the headless hook both run on it.
@@ -133,7 +174,7 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
         return undefined;
       }
 
-      return (parentElement.getBoundingClientRect()[axis] * parseFloat(size)) / 100;
+      return (getLayoutSize(parentElement, axis) * parseFloat(size)) / 100;
     }
 
     // Delegate number, px, rem, em to Mantine's px() utility
@@ -160,7 +201,7 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
     const min = getMin(axis);
 
     if (!initial && !min) {
-      return element?.getBoundingClientRect()[axis] ?? 0;
+      return element ? getLayoutSize(element, axis) : 0;
     }
 
     if (initial && min) {
@@ -226,7 +267,7 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
 
     const whole = options.engine.isControlled()
       ? (space ?? options.engine.getSpace())
-      : element?.parentElement?.getBoundingClientRect()[getAxis()];
+      : (element?.parentElement ? getLayoutSize(element.parentElement, getAxis()) : undefined);
     return whole ? (whole * parseFloat(size as string)) / 100 : undefined;
   };
 
@@ -251,7 +292,7 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
 
     const collapse = getCollapse(axis);
     const collapses = collapsesAt(target, collapse);
-    const before = current ?? element.getBoundingClientRect()[axis];
+    const before = current ?? getLayoutSize(element, axis);
 
     setCollapsed(collapses, collapses && before > collapse!.collapsedSize ? before : undefined);
     element.style[axis] = `${collapses ? collapse!.collapsedSize : clampToLimits(target, axis)}px`;
@@ -304,7 +345,7 @@ export function createPaneController(initialOptions: PaneControllerOptions): Pan
    */
   const storeDragRatio = (space = options.engine.getSpace()) => {
     if (element && space > 0) {
-      dragRatio = element.getBoundingClientRect()[getAxis()] / space;
+      dragRatio = getLayoutSize(element, getAxis()) / space;
     }
   };
 
