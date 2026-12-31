@@ -2,7 +2,7 @@
 
 > A Mantine component that manages split panes allows users to divide and resize content areas within a layout efficiently
 
-- Version: 4.3.0
+- Version: 4.3.1
 - Install: `npm install @gfazioli/mantine-split-pane`
 - Import: `import { Split } from '@gfazioli/mantine-split-pane';`
 - Styles, required once at the root of the application, after `@mantine/core/styles.css`: `import '@gfazioli/mantine-split-pane/styles.css';`
