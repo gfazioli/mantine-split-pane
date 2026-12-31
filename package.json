@@ -94,7 +94,7 @@
   "resolutions": {
     "@babel/core": "^7.29.6",
     "@babel/traverse": "^7.28.0",
-    "@joshwooding/vite-plugin-react-docgen-typescript/glob": "^14.0.4",
+    "@joshwooding/vite-plugin-react-docgen-typescript/glob": "^15.0.19",
     "@tootallnate/once": "^2.0.1",
     "css-what": "^8.1.0",
     "domutils": "^4.1.0",
@@ -109,6 +109,6 @@
     "sharp": "^0.35.5",
     "syncpack/minimatch": "^11.0.8",
     "tar": "^8.1.9",
-    "ws": "^8.23.0"
+    "ws": "^8.23.4"
   }
 }
