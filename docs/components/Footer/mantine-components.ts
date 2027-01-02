@@ -26,6 +26,13 @@ export const mantineComponentsLayout: MantineComponentLink[] = [
     newWindow: true,
   },
   {
+    key: 'widget-grid',
+    title: 'Widget Grid',
+    href: 'https://gfazioli.github.io/mantine-widget-grid',
+    newWindow: true,
+    new: true,
+  },
+  {
     key: 'window',
     title: 'Window',
     href: 'https://gfazioli.github.io/mantine-window',
@@ -63,7 +70,6 @@ export const mantineComponentsDataDisplay: MantineComponentLink[] = [
     title: 'Device',
     href: 'https://gfazioli.github.io/mantine-device',
     newWindow: true,
-    new: true,
   },
   {
     key: 'dot-map',
